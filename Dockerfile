@@ -497,7 +497,7 @@ CMD ["-verbose"]
 # renders in software and never loads them (about 200 MB).
 # -----------------------------------------------------------------------------
 FROM public.ecr.aws/docker/library/debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS browser
-ARG CHROMIUM_VERSION=156.0.8078.79-1~deb13u1
+ARG CHROMIUM_VERSION=156.0.8078.114-1~deb13u1
 
 LABEL org.opencontainers.image.title="OpenCTEM Sensor (browser)"
 LABEL org.opencontainers.image.description="Platform-managed sensor with headless Chromium for web screenshots"
