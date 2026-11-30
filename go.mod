@@ -7,7 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/openctemio/contract v1.6.1-0.20261112042759-cf68d4ca7454
-	github.com/openctemio/ctis/v2 v2.0.5-0.20261114084625-2dfae0218a30
+	github.com/openctemio/ctis/v2 v2.0.5
 	github.com/openctemio/sdk-go v0.51.1-0.20261117233817-f8315b68975c
 	github.com/praetorian-inc/nerva v1.84.5
 	golang.org/x/net v0.63.0
@@ -69,7 +69,7 @@ require (
 	github.com/openctemio/ctis/v2/interop/csaf v0.1.0 // indirect
 	github.com/openctemio/ctis/v2/interop/cyclonedx v0.1.0 // indirect
 	github.com/openctemio/ctis/v2/interop/openvex v0.1.0 // indirect
-	github.com/openctemio/ctis/v2/interop/sarif v0.1.0 // indirect
+	github.com/openctemio/ctis/v2/interop/sarif v0.2.0 // indirect
 	github.com/openctemio/ctis/v2/interop/spdx v0.1.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/prometheus/client_golang v1.25.0 // indirect

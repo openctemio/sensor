@@ -1,0 +1,4 @@
+### Fixed: SAST and IaC findings show their code again
+
+- Semgrep without a login writes "requires login" in place of the matched lines. Since the parsers moved to ctis/importer, no snippet was read back from the scanned tree, so semgrep findings reached the platform with only a path and a line. The sensor now gives every location of a semgrep, opengrep or trivy finding (the finding, its related locations, each data flow step) the flagged lines and five lines around them, read from the checkout (ctis/v2/codesnippet through an `os.Root`: no path, `..` or symbolic link leaves it; binary and minified lines give no code; credentials are masked; secret findings are never read). Code the tool gave is kept.
+- Data flow steps keep their file: the engine runs on the absolute checkout path, and the step paths were dropped instead of made relative to it.
