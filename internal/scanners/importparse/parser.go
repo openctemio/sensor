@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/openctemio/ctis/v2/fingerprint"
@@ -90,6 +91,11 @@ func (p *Parser) Parse(ctx context.Context, data []byte, opts *core.ParseOptions
 		// The sensor's secret fingerprint key: a secret enters a
 		// fingerprint only as HMAC-SHA256(key, secret).
 		io.SecretKey = opts.SecretKey
+		// The tool ran on the checkout at BasePath: the paths of its
+		// taint steps are under it.
+		if filepath.IsAbs(opts.BasePath) {
+			io.SourceRoot = opts.BasePath
+		}
 	}
 	asset, haveAsset := p.asset(opts)
 	if haveAsset {
@@ -127,6 +133,11 @@ func (p *Parser) Parse(ctx context.Context, data []byte, opts *core.ParseOptions
 		}
 		if opts.BasePath != "" {
 			stripBase(r, opts.BasePath)
+			// semgrep, opengrep and trivy: the code of each location from
+			// the scanned tree (betterleaks: a secret finding is never read).
+			if p.format != importer.FormatBetterleaks && (p.code || p.format == importer.FormatTrivy) {
+				fillCode(r, opts.BasePath)
+			}
 		}
 	}
 	return r, nil
@@ -205,6 +216,22 @@ func stripBase(r *ctis.Report, base string) {
 		f.Fingerprint = ""
 		if f.Secret == nil && f.Misconfiguration == nil && f.RuleID != "" && l.StartLine > 0 {
 			f.Fingerprint = fingerprint.V2SAST(l.Path, f.RuleID, l.StartLine, l.EndLine)
+		}
+	}
+	// Related locations and data flow steps name files of the same tree.
+	for i := range r.Findings {
+		f := &r.Findings[i]
+		for _, l := range f.RelatedLocations {
+			if l != nil {
+				l.Path = trim(l.Path)
+			}
+		}
+		if df := f.DataFlow; df != nil {
+			for _, steps := range [][]ctis.DataFlowLocation{df.Sources, df.Intermediates, df.Sanitizers, df.Sinks} {
+				for k := range steps {
+					steps[k].Path = trim(steps[k].Path)
+				}
+			}
 		}
 	}
 	for i := range r.Dependencies {
