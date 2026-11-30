@@ -9,7 +9,7 @@ require (
 	github.com/openctemio/contract v1.6.1-0.20261112042759-cf68d4ca7454
 	github.com/openctemio/ctis/v2 v2.0.5
 	github.com/openctemio/sdk-go v0.51.1-0.20261117233817-f8315b68975c
-	github.com/praetorian-inc/nerva v1.84.5
+	github.com/praetorian-inc/nerva v1.84.6
 	golang.org/x/net v0.63.0
 	golang.org/x/time v0.16.0
 	golang.org/x/tools v0.53.0
