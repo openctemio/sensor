@@ -1,0 +1,41 @@
+{
+  "checks": [
+    {
+      "id": "config.file_unknown_key",
+      "codes": [
+        "unknown_key"
+      ]
+    },
+    {
+      "id": "config.file_unset_var",
+      "codes": [
+        "unset_var"
+      ]
+    },
+    {
+      "id": "config.commands_disabled",
+      "codes": [
+        "daemon_without_commands"
+      ]
+    },
+    {
+      "id": "config.tool_retired",
+      "codes": [
+        "retired_name"
+      ]
+    },
+    {
+      "id": "config.tools_deprecated",
+      "codes": [
+        "narrowing_only"
+      ]
+    },
+    {
+      "id": "lookup.asn_dataset",
+      "codes": [
+        "dataset_current",
+        "dataset_stale"
+      ]
+    }
+  ]
+}
