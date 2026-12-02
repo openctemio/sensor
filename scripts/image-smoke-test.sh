@@ -15,6 +15,53 @@ set -euo pipefail
 variant="${1:?usage: image-smoke-test.sh <variant> <image>}"
 image="${2:?usage: image-smoke-test.sh <variant> <image>}"
 
+# The outbox image is not a sensor (docs/EDGE.md): the outbox server is its
+# only program, it runs as 999, it prints its help and version, and it
+# refuses to listen on every interface without --public and an allow list.
+if [ "$variant" = outbox ]; then
+  failed=0
+  fail() {
+    echo "FAIL: $*" >&2
+    failed=1
+  }
+  echo "== $image (outbox)"
+  exposed=$(docker image inspect --format '{{json .Config.ExposedPorts}}' "$image")
+  if [ "$exposed" != "null" ] && [ "$exposed" != "{}" ]; then
+    fail "$image exposes ports $exposed; the outbox binds the WireGuard address unless told otherwise"
+  fi
+  user=$(docker image inspect --format '{{.Config.User}}' "$image")
+  [ "$user" = "999:999" ] || fail "outbox image runs as '$user', want 999:999"
+  if ! help=$(docker run --rm "$image" --help 2>&1) || ! printf '%s\n' "$help" | grep -q 'openctem-outbox init'; then
+    fail "openctem-outbox --help: $help"
+  fi
+  if [ -n "${EXPECT_VERSION:-}" ]; then
+    reported=$(docker run --rm "$image" -version 2>&1 || true)
+    [ "$reported" = "openctem-outbox ${EXPECT_VERSION}" ] || fail "openctem-outbox -version reports \"$reported\", want ${EXPECT_VERSION}"
+  fi
+  set +e
+  out=$(docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges "$image" --listen 0.0.0.0:443 2>&1)
+  rc=$?
+  set -e
+  if [ "$rc" -ne 2 ] || ! printf '%s\n' "$out" | grep -q -- '--public and at least one --allow-from'; then
+    fail "outbox on 0.0.0.0 without --public: exit $rc, want 2 naming --public: $out"
+  fi
+  rootfs=$(mktemp -d)
+  c=$(docker create "$image")
+  docker export "$c" | tar -xf - -C "$rootfs" --exclude='dev/*' --exclude=.dockerenv 2>/dev/null || true
+  docker rm "$c" >/dev/null
+  programs=$(cd "$rootfs" && find . -type f | while IFS= read -r f; do
+    if [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" = 7f454c46 ]; then echo "${f#./}"; fi
+  done | sort)
+  rm -rf "$rootfs"
+  [ "$programs" = "usr/local/bin/openctem-outbox" ] || fail "outbox image holds other programs: $(printf '%s' "$programs" | paste -sd' ' -)"
+  if [ "$failed" -ne 0 ]; then
+    echo "== $image (outbox): FAILED" >&2
+    exit 1
+  fi
+  echo "== $image (outbox): OK"
+  exit 0
+fi
+
 # detect_extra: tools the sensor reports that are not binaries of their own
 # (dnsx-enum is the dnsx binary run for subdomain enumeration).
 detect_extra=""

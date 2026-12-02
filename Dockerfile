@@ -29,6 +29,8 @@
 #       relay    : the feed relay only (api RFC-142): the static sensor
 #                  binary on distroless static, no tool at all; published
 #                  as -relay.
+#       outbox   : not a sensor: the edge outbox server (docs/EDGE.md), its
+#                  own binary on distroless static; published as -outbox.
 #   - Per-tool images (semgrep, trivy, betterleaks, nuclei): one tool, one-shot
 #     by default (they set CI=true); -e CI=false runs one as the daemon.
 #
@@ -37,6 +39,7 @@
 #   docker build --target full -t openctemio/sensor:full .
 #   docker build --target passive -t openctemio/sensor:passive .
 #   docker build --target relay -t openctemio/sensor:relay .
+#   docker build --target outbox -t openctemio/sensor:outbox .
 #   docker build --target platform -t openctemio/sensor:platform .
 #
 # =============================================================================
@@ -480,6 +483,49 @@ WORKDIR /home/openctem
 
 ENTRYPOINT ["/usr/local/bin/openctemio-sensor"]
 CMD ["-verbose"]
+
+# -----------------------------------------------------------------------------
+# The edge outbox binary (docs/EDGE.md): a separate program, built on its own
+# from cmd/openctem-outbox, so the scanner and the server stay apart. It runs
+# no tool and links no tool host; the sensor binary never listens.
+# -----------------------------------------------------------------------------
+FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS builder-outbox
+WORKDIR /src
+COPY . /src
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go build -trimpath \
+    -ldflags="-w -s -X main.Version=${VERSION}" \
+    -o /out/openctem-outbox \
+    ./cmd/openctem-outbox
+
+# -----------------------------------------------------------------------------
+# Target: OUTBOX (published as the "-outbox" image)
+# Use case: the edge host's HTTPS outbox when there is no bucket: it serves
+# the edge's sealed pages read-only to the pinned relay sensor and accepts
+# sealed scope documents. It holds only its TLS key, never a link key.
+# Distroless static, no shell, the outbox binary is the only program; same
+# user as the sensor images (999), so it reads the folder the edge writes.
+# Run it with a read-only root, the outbox folder mounted read-only and
+# never the edge's state volume (docs/EDGE.md). No EXPOSE: it binds the
+# WireGuard address unless told otherwise.
+# -----------------------------------------------------------------------------
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 AS outbox
+
+LABEL org.opencontainers.image.title="OpenCTEM edge outbox"
+LABEL org.opencontainers.image.description="Serves an edge sensor's sealed outbox to its pinned relay over mutual TLS"
+LABEL org.opencontainers.image.source="https://github.com/openctemio/sensor"
+LABEL io.openctem.sensor.profile="outbox"
+
+COPY --from=builder-outbox /out/openctem-outbox /usr/local/bin/openctem-outbox
+
+USER 999:999
+ENTRYPOINT ["/usr/local/bin/openctem-outbox"]
+CMD ["--help"]
 
 # -----------------------------------------------------------------------------
 # Target: BROWSER (the standard sensor plus headless Chromium for webshot)

@@ -28,4 +28,7 @@
 # deploy-defaults
 /**/Dockerfile* @0xmanhnv
 /docker/seccomp/** @0xmanhnv
+# edge
+/cmd/openctem-outbox/*.go @0xmanhnv
+/listen_guard_test.go @0xmanhnv
 # END security-paths

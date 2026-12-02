@@ -90,6 +90,55 @@ var allowedListeners = map[string]string{
 	// The webhook collector of the SDK can listen, but the sensor never
 	// creates one (TestOutboundOnly_NoWebhookCollector): Start is unreachable.
 	"github.com/openctemio/sdk-go/pkg/core.(*WebhookCollector).Start": "never constructed by the sensor",
+	// The edge outbox server shares a package with the relay's outbox
+	// client (sensorkit links the client); the sensor never constructs a
+	// server (TestOutboundOnly_NoOutboxServer) and the linker drops it
+	// (TestOutboundOnly_OutboxServerNotInBinary). It runs only in its own
+	// binary, cmd/openctem-outbox.
+	"github.com/openctemio/sdk-go/pkg/mailbox/outbox.(*Server).Serve": "never constructed by the sensor; cmd/openctem-outbox only",
+}
+
+// TestOutboundOnly_NoOutboxServer keeps the edge outbox server out of the
+// sensor's own code: only cmd/openctem-outbox (a separate binary) serves.
+func TestOutboundOnly_NoOutboxServer(t *testing.T) {
+	for _, p := range sensorPackages(t) {
+		if p.Module == nil || p.Module.Path != "github.com/openctemio/sensor" {
+			continue
+		}
+		for _, name := range p.GoFiles {
+			src, err := os.ReadFile(filepath.Join(p.Dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range []string{"outbox.NewServer", "outbox.ServerConfig", "outbox.Server{"} {
+				if bytes.Contains(src, []byte(s)) {
+					t.Errorf("%s uses %s: the outbox server runs only in cmd/openctem-outbox; sensors are outbound-only",
+						filepath.Join(p.ImportPath, name), s)
+				}
+			}
+		}
+	}
+}
+
+// TestOutboundOnly_OutboxServerNotInBinary builds the sensor and checks
+// that no code of the outbox server is in it.
+func TestOutboundOnly_OutboxServerNotInBinary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the sensor binary")
+	}
+	bin := filepath.Join(t.TempDir(), "sensor")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	out, err := exec.Command("go", "tool", "nm", bin).Output()
+	if err != nil {
+		t.Fatalf("go tool nm: %v", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.Contains(line, "mailbox/outbox.(*Server)") || strings.Contains(line, "mailbox/outbox.NewServer") || strings.Contains(line, "mailbox/outbox.(*guardListener)") {
+			t.Errorf("the sensor binary holds the outbox server: %s", strings.TrimSpace(line))
+		}
+	}
 }
 
 // TestOutboundOnly_NoWebhookCollector keeps the webhook collector, the one
