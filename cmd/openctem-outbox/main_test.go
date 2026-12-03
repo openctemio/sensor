@@ -73,7 +73,7 @@ func TestStartsOnTheWireGuardAddress(t *testing.T) {
 
 func TestPublicNeedsFlagAndAllowList(t *testing.T) {
 	f := newFixture(t)
-	for _, listen := range []string{"0.0.0.0:443", "[::]:443", ":443", "203.0.113.5:443"} {
+	for _, listen := range []string{"0.0.0.0:443", "[::]:443", ":443", "203.0.113.5:443", "[::ffff:0.0.0.0]:443", "[::ffff:8.8.8.8]:443"} {
 		for _, extra := range [][]string{nil, {"--public"}, {"--allow-from", "198.51.100.0/24"}} {
 			args := append(f.args("--listen", listen), extra...)
 			if code, errOut, cfg := runCheck(t, args); code == 0 || cfg != nil {

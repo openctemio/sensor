@@ -225,6 +225,10 @@ func check(listen string, public bool, outboxDir, inboxDir, keyFile string, pins
 // exposed reports whether an address can be reached from outside a private
 // network: every interface, or a public address.
 func exposed(a netip.Addr) bool {
+	// An IPv4-mapped address ([::ffff:0.0.0.0], [::ffff:8.8.8.8]) is the
+	// IPv4 address it wraps: unmap first, or the unspecified form slips
+	// past the guard (addrscope treats 0.0.0.0/8 as internal).
+	a = a.Unmap()
 	return a.IsUnspecified() || !addrscope.IsInternal(a)
 }
 
