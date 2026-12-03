@@ -18,14 +18,18 @@ import (
 // passive lookups still run (SENSOR_SANDBOX=off acknowledges running them
 // unconfined). protect lists paths no tool may read: the edge's state
 // folder (its keys) and the mailbox's credentials.
-func InstallSandbox(protect []string, logf func(msg string, args ...any)) error {
+//
+// The returned string is empty when active checks may run; otherwise it says
+// why they may not (SENSOR_SANDBOX=off, SENSOR_SANDBOX_NETWORK=off, or a
+// confinement the host could not enforce). Set it on Recon.ActiveOff.
+func InstallSandbox(protect []string, logf func(msg string, args ...any)) (string, error) {
 	mode, ok := executor.ParseMode(strings.TrimSpace(os.Getenv(sensorkit.EnvSandbox)))
 	if !ok {
-		return fmt.Errorf("%s must be off, auto or required", sensorkit.EnvSandbox)
+		return "", fmt.Errorf("%s must be off, auto or required", sensorkit.EnvSandbox)
 	}
 	netMode, ok := executor.ParseMode(strings.TrimSpace(os.Getenv(sensorkit.EnvSandboxNetwork)))
 	if !ok {
-		return fmt.Errorf("%s must be off, auto or required", sensorkit.EnvSandboxNetwork)
+		return "", fmt.Errorf("%s must be off, auto or required", sensorkit.EnvSandboxNetwork)
 	}
 	var deny []string
 	for _, p := range protect {
@@ -41,10 +45,14 @@ func InstallSandbox(protect []string, logf func(msg string, args ...any)) error 
 		RefuseActiveWhenUnmet: true,
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	executor.SetCurrent(b)
 	st := b.Status()
+	off := SandboxActiveOff(mode, netMode, st)
+	if off != "" {
+		logf("edge: active checks are refused: " + off + "; passive discovery runs")
+	}
 	switch {
 	case mode == executor.ModeOff:
 		logf("edge: tool sandbox off (SENSOR_SANDBOX=off): tools run unconfined")
@@ -53,7 +61,26 @@ func InstallSandbox(protect []string, logf func(msg string, args ...any)) error 
 	default:
 		logf("edge: tool sandbox on", "landlock", st.Landlock, "seccomp", st.Seccomp, "network_confined", st.NetworkEnforced)
 	}
-	return nil
+	return off, nil
+}
+
+// SandboxActiveOff says why active checks must not run, or "" when they may:
+// the sandbox and the network confinement must both be on and enforced. The
+// gate resolves a name once; a tool resolves it again, so only the
+// confinement keeps a rebound name (WireGuard address, cloud metadata) out
+// of reach.
+func SandboxActiveOff(mode, netMode executor.Mode, st executor.Status) string {
+	switch {
+	case mode == executor.ModeOff:
+		return "SENSOR_SANDBOX=off"
+	case netMode == executor.ModeOff:
+		return "SENSOR_SANDBOX_NETWORK=off"
+	case st.Unconfined() != "" || st.RequiredUnmet != "":
+		return "a tool sandbox control is missing on this host"
+	case !st.NetworkEnforced:
+		return "the tools' network confinement is not enforced on this host"
+	}
+	return ""
 }
 
 // SecretPaths lists the credential files a mailbox file names, for

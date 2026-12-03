@@ -78,7 +78,14 @@ func (l *Loop) once(ctx context.Context) step {
 	}
 	run, err := l.Edge.Run()
 	if err != nil {
-		l.log("edge: waiting for the first scope document (approve the edge in the console)")
+		switch {
+		case errors.Is(err, edgesync.ErrScopeExpired):
+			l.log("edge: the scope document has expired and no newer one arrived; all work is stopped until the platform sends one")
+		case errors.Is(err, edgesync.ErrNoScope) && l.Edge.Scope() != nil:
+			l.log("edge: the scope is idle (every root and range is excluded); nothing runs")
+		default:
+			l.log("edge: waiting for the first scope document (approve the edge in the console)")
+		}
 		return step{wait: jitter(waitEvery)}
 	}
 	n, err := l.Edge.Publish(ctx, l.Mailbox, l.Source)

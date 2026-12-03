@@ -140,7 +140,7 @@ func runEdgePair(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	fs := flag.NewFlagSet("edge pair", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	ef := addEdgeFlags(fs, d)
-	codeFlag := fs.String("code", "", "Pairing code from the console (or "+edge.EnvPairCode+")")
+	codeFlag := fs.String("code", "", "Pairing code from the console (visible in the process list; prefer "+edge.EnvPairCode+" in the environment)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -154,6 +154,9 @@ func runEdgePair(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	}
 	tty := d.stdinTTY()
 	code := *codeFlag
+	if code != "" {
+		_, _ = fmt.Fprintf(stderr, "Warning: --code puts the pairing code in the command line, which every user of this host sees in the process list. Prefer %s in the environment (docker run --env-file /dev/stdin) or the prompt.\n", edge.EnvPairCode)
+	}
 	envCode := d.getenv(edge.EnvPairCode)
 	switch {
 	case mode == "deny" && code == "" && envCode != "":
@@ -283,7 +286,8 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 		}
 	}
 	// No tool may read the edge's keys or the mailbox's credentials.
-	if err := edge.InstallSandbox(append([]string{*ef.stateDir}, edge.SecretPaths(*ef.mailbox)...), logger.Info); err != nil {
+	activeOff, err := edge.InstallSandbox(append([]string{*ef.stateDir}, edge.SecretPaths(*ef.mailbox)...), logger.Info)
+	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 2
 	}
@@ -291,12 +295,13 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	// only), as in the daemon.
 	toolrun.SetAdmission(kitPolicy{current: func() *core.LocalPolicy { return lp }}, tool.Daemon)
 	src := &edge.Recon{
-		Version: Version,
-		Run:     runReconTool,
-		Gate:    edge.NewGate(e.Scope, lp, nil),
-		HTTP:    have["httpx"],
-		Ports:   have["naabu"],
-		Log:     logger.Info,
+		Version:   Version,
+		Run:       runReconTool,
+		Gate:      edge.NewGate(e.Scope, lp, nil),
+		ActiveOff: activeOff,
+		HTTP:      have["httpx"],
+		Ports:     have["naabu"],
+		Log:       logger.Info,
 	}
 	if !src.HTTP {
 		logger.Info("edge: httpx is not in this image; active checks are off")

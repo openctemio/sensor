@@ -213,3 +213,16 @@ func TestEdgeRunRefusesPrivateTargets(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
 }
+
+func TestEdgePairCodeFlagWarnsAboutProcessList(t *testing.T) {
+	box := t.TempDir()
+	p := offerIn(t, box)
+	var out, errb bytes.Buffer
+	env := map[string]string{edge.EnvMailbox: "dir:" + box, edge.EnvStateDir: filepath.Join(t.TempDir(), "edge")}
+	if code := runEdgeCommand([]string{"pair", "--code", p.Code}, &out, &errb, edgeEnv(env, true)); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if !strings.Contains(errb.String(), "process list") {
+		t.Fatalf("no warning about --code: %s", errb.String())
+	}
+}

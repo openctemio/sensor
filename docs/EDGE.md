@@ -103,7 +103,9 @@ Start the edge with the code from the console (one command; it pairs,
 prints the check, and starts once you approve it):
 
 ```bash
-docker run -d --name openctem-edge --restart unless-stopped --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=/etc/openctem-edge/sensor-seccomp.json -v openctem-edge:/var/lib/openctem -v /etc/openctem-edge:/etc/openctem-edge:ro -e SENSOR_EDGE_MAILBOX=/etc/openctem-edge/mailbox.json -e SENSOR_EDGE_PAIR_CODE=XXXX-XXXX-XXXX-XXXX ghcr.io/openctemio/sensor:<version> edge run
+docker run -d --name openctem-edge --restart unless-stopped --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=/etc/openctem-edge/sensor-seccomp.json -v openctem-edge:/var/lib/openctem -v /etc/openctem-edge:/etc/openctem-edge:ro -e SENSOR_EDGE_MAILBOX=/etc/openctem-edge/mailbox.json --env-file /dev/stdin ghcr.io/openctemio/sensor:<version> edge run <<'EOF'
+SENSOR_EDGE_PAIR_CODE=XXXX-XXXX-XXXX-XXXX
+EOF
 ```
 
 `docker logs openctem-edge` shows the check to compare in the console.
@@ -250,7 +252,9 @@ docker run -d --name openctem-outbox --restart unless-stopped --network host --r
 from the inbox folder, which it mounts read-only):
 
 ```bash
-docker run -d --name openctem-edge --restart unless-stopped --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=/etc/openctem-edge/sensor-seccomp.json -v openctem-edge:/var/lib/openctem -v /srv/openctem-edge/outbox:/srv/outbox -v /srv/openctem-edge/inbox:/srv/inbox:ro -e SENSOR_EDGE_MAILBOX=outbox:/srv/outbox -e SENSOR_EDGE_INBOX=/srv/inbox -e SENSOR_EDGE_PAIR_CODE=XXXX-XXXX-XXXX-XXXX ghcr.io/openctemio/sensor:<version> edge run
+docker run -d --name openctem-edge --restart unless-stopped --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=/etc/openctem-edge/sensor-seccomp.json -v openctem-edge:/var/lib/openctem -v /srv/openctem-edge/outbox:/srv/outbox -v /srv/openctem-edge/inbox:/srv/inbox:ro -e SENSOR_EDGE_MAILBOX=outbox:/srv/outbox -e SENSOR_EDGE_INBOX=/srv/inbox --env-file /dev/stdin ghcr.io/openctemio/sensor:<version> edge run <<'EOF'
+SENSOR_EDGE_PAIR_CODE=XXXX-XXXX-XXXX-XXXX
+EOF
 ```
 
 **6. The relay's mailbox file** (0600) names the outbox by its WireGuard
@@ -300,6 +304,15 @@ prints the warning again when it starts):
 docker run -d --name openctem-outbox --restart unless-stopped -p 443:8443 --read-only --cap-drop ALL --security-opt no-new-privileges -v /srv/openctem-outbox:/etc/openctem-outbox:ro -v /srv/openctem-edge/outbox:/srv/outbox:ro -v /srv/openctem-edge/inbox:/srv/inbox ghcr.io/openctemio/sensor:<version>-outbox --listen 0.0.0.0:8443 --public --allow-from 198.51.100.0/28 --outbox-dir /srv/outbox --inbox-dir /srv/inbox --tls-key-file /etc/openctem-outbox/tls.key --client-pin <relay pin>
 ```
 
+> **Publishing the port (`-p 443:8443`).** Docker's userland proxy can make
+> the outbox see the bridge gateway (for example `172.17.0.1`) as the source
+> of every connection instead of the relay's address. `--allow-from` then
+> refuses the relay: it fails closed. Do not add the gateway's range to
+> `--allow-from`: that would admit every local container and any process
+> that can reach the published port. Restrict the relay's address in the
+> host firewall, or run the outbox with `--network host` and
+> `--listen <address>:443`, so the outbox sees the real source address.
+
 The relay's mailbox file then names `https://<edge host address>` as the
 `url`. Allow the same ranges in the edge host's firewall too.
 
@@ -314,8 +327,12 @@ edge). The edge deletes the pages the platform confirmed it applied.
 
 1. In the console, add the edge (Integrations, External scanning). It
    shows a code and the command to run on the edge host.
-2. Run that command (`edge run` with `SENSOR_EDGE_PAIR_CODE`, or
-   `openctemio-sensor edge pair --code XXXX-XXXX-XXXX-XXXX`). The edge makes
+2. Run that command (`edge run` with `SENSOR_EDGE_PAIR_CODE` in the
+   environment, passed through `--env-file /dev/stdin` so it is not in the
+   shell history or the process list; use a pinned image version or digest,
+   never `latest`). `openctemio-sensor edge pair --code ...` also works but
+   puts the code in the command line, which every user of the host sees in
+   `ps`; the command warns about it. The edge makes
    its own keys (files 0600 in a 0700 folder), and prints one block:
 
    ```

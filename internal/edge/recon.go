@@ -51,6 +51,12 @@ type Recon struct {
 	Run RunTool
 	// Gate checks an active target (nil: refuse every active target).
 	Gate Gate
+	// ActiveOff, when set, is why this host may not run active checks
+	// (the tool sandbox or its network confinement is off or not enforced,
+	// see SandboxActiveOK). The passive stage still runs. Without the
+	// confinement a tool could re-resolve a name to an address the gate did
+	// not see (DNS rebinding) and reach the edge's own network.
+	ActiveOff string
 	// HTTP runs httpx in the active stage (the image has httpx).
 	HTTP bool
 	// Ports runs naabu's top ports in the active stage (the image has
@@ -196,7 +202,9 @@ func (r *Recon) Pull(ctx context.Context, run edgesync.Run, cur []byte) (edgesyn
 
 	if activeDue {
 		var targets []string
-		if r.HTTP || r.Ports {
+		if r.ActiveOff != "" {
+			r.log("edge: active checks are off on this host, passive discovery continues", "why", r.ActiveOff)
+		} else if r.HTTP || r.Ports {
 			targets = r.activeTargets(ctx, run.Scope, names)
 		}
 		if len(targets) > 0 {

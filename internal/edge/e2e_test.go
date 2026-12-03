@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -259,5 +260,38 @@ func TestLoopRevokeAndKillSwitch(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(stateDir, "sign.key")); !os.IsNotExist(err) {
 		t.Errorf("signing key still there after revoke: %v", err)
+	}
+}
+
+// An idle scope (every root and range excluded) runs nothing and says so,
+// apart from "waiting for the first document".
+func TestLoopIdleScopeRunsNothingAndSaysSo(t *testing.T) {
+	ctx := context.Background()
+	box := t.TempDir()
+	stateDir := filepath.Join(t.TempDir(), "edge")
+	mb, err := OpenMailbox("dir:"+box, "", stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = mb.Close() }()
+	plat, _ := mailbox.OpenDir(box, syncfeed.WriterPlatform)
+	p, e := pairOver(t, mb, plat, stateDir)
+	in := scopeInput(time.Now())
+	in.Exclusions = []string{"example.com", "example.net", "203.0.113.0/24"}
+	in.Active = nil
+	in.Plan.ActiveEveryS = 0
+	p.Now = time.Now()
+	if err := p.PutScope(ctx, plat, in); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeTools{names: []string{"www.example.com"}}
+	r := newRecon(f, nil)
+	var logged []string
+	l := &Loop{Edge: e, Mailbox: mb, Source: r, Log: func(m string, _ ...any) { logged = append(logged, m) }}
+	if s := l.once(ctx); s.err != nil || len(f.calls) != 0 {
+		t.Fatalf("idle scope: %+v, %d tool runs", s, len(f.calls))
+	}
+	if !slices.ContainsFunc(logged, func(m string) bool { return strings.Contains(m, "scope is idle") }) {
+		t.Fatalf("no idle message: %v", logged)
 	}
 }
