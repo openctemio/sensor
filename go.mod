@@ -7,9 +7,9 @@ toolchain go1.27.4
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/openctemio/contract v1.6.1-0.20261112042759-cf68d4ca7454
-	github.com/openctemio/contract/syncfeed v0.0.0-20261202043442-33aa2903e6b3
+	github.com/openctemio/contract/syncfeed v0.0.0-20261203050518-76aa4b6c7dc4
 	github.com/openctemio/ctis/v2 v2.0.5
-	github.com/openctemio/sdk-go v0.51.1-0.20261202044536-6b0d8983108f
+	github.com/openctemio/sdk-go v0.51.1-0.20261203054643-c94a0fbc191c
 	github.com/praetorian-inc/nerva v1.84.6
 	golang.org/x/net v0.63.0
 	golang.org/x/time v0.16.0
