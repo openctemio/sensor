@@ -296,9 +296,8 @@ func sensorSettings() *settingsreg.Registry {
 		secret(nuclei.EnvOOBToken, "tools", "Token of the interaction server; only the task's forwarder sends it, so it needs a sensor that confines its tools' network."),
 		s(nuclei.EnvOOBAllowPrivate, settingsreg.Bool, "tools", "Let the interaction server resolve to private addresses (a server inside your network)."),
 		s(nuclei.EnvOOBCAFile, settingsreg.Path, "tools", "PEM roots that verify the interaction server (default: the system roots)."),
-		// Edge mode (docs/EDGE.md): the relay side's mailboxes, and the
+		// Edge mode (docs/EDGE.md): SENSOR_EDGE_MAILBOXES is registered by the SDK; the
 		// settings of `openctemio-sensor edge`.
-		s(sensorkit.EnvEdgeMailboxes, settingsreg.Path, "edge", "Relay side of edge mode: the JSON file (0600) naming the mailboxes this sensor carries sealed edge objects for."),
 		s(edge.EnvMailbox, settingsreg.String, "edge", "edge: the edge's mailbox (dir:<folder>, outbox:<folder> or a mailbox file with one bucket)."),
 		s(edge.EnvInbox, settingsreg.Path, "edge", "edge, outbox mode: the folder scope documents arrive in."),
 		settingsreg.Setting{Name: edge.EnvStateDir, Type: settingsreg.Path, Group: "edge", Default: edge.DefaultStateDir, Description: "edge: the state folder (keys, 0700)."},
