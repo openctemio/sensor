@@ -33,6 +33,7 @@ import (
 
 	"github.com/openctemio/contract/addrscope"
 	"github.com/openctemio/sdk-go/pkg/mailbox/outbox"
+	"github.com/openctemio/sdk-go/pkg/mailbox/outboxserver"
 )
 
 // Version is set at build time (-X main.Version=...).
@@ -356,7 +357,7 @@ func initKey(path string) (ed25519.PrivateKey, error) {
 
 // serve runs the outbox until ctx ends.
 func serve(ctx context.Context, cfg config, log *slog.Logger) error {
-	srv, err := outbox.NewServer(outbox.ServerConfig{
+	srv, err := outboxserver.NewServer(outboxserver.ServerConfig{
 		OutboxDir: cfg.outboxDir, InboxDir: cfg.inboxDir, TLSKey: cfg.key,
 		ClientPins: cfg.clientPins, AllowFrom: cfg.allowFrom, Logger: log,
 	})

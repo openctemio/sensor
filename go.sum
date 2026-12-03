@@ -293,8 +293,8 @@ github.com/opencontainers/runc v1.2.3 h1:fxE7amCzfZflJO2lHXf4y/y8M1BoAqp+FVmG19o
 github.com/opencontainers/runc v1.2.3/go.mod h1:nSxcWUydXrsBZVYNSkTjoQ/N6rcyTtn+1SD5D4+kRIM=
 github.com/openctemio/contract v1.6.1-0.20261112042759-cf68d4ca7454 h1:EttmwCmbCCENftQA19WA5Q8NMENLv2hKf1PwtLVHhJ0=
 github.com/openctemio/contract v1.6.1-0.20261112042759-cf68d4ca7454/go.mod h1:HxX5pwiijz4RjtUWUjbqsFMIUPMOPx4kyPnsoXVhwW4=
-github.com/openctemio/contract/syncfeed v0.0.0-20261202043442-33aa2903e6b3 h1:6uplO6rSp4af2wfGpvKeFSVKxGTIuwbr7li489yC2jM=
-github.com/openctemio/contract/syncfeed v0.0.0-20261202043442-33aa2903e6b3/go.mod h1:LNQYWILru2Vrzs6a4uaxhJ75puNw7yszJP3++i8Y0R4=
+github.com/openctemio/contract/syncfeed v0.0.0-20261203050518-76aa4b6c7dc4 h1:FGby4io+6rvUUIX3Sd0g/8Ij111BoR9vmkNzDxG1Ce0=
+github.com/openctemio/contract/syncfeed v0.0.0-20261203050518-76aa4b6c7dc4/go.mod h1:LNQYWILru2Vrzs6a4uaxhJ75puNw7yszJP3++i8Y0R4=
 github.com/openctemio/ctis/v2 v2.0.5 h1:m/mcbfWvEjmNnNcwltspyRUjU7Q5SmPvinPmYlox7Qs=
 github.com/openctemio/ctis/v2 v2.0.5/go.mod h1:BaBATGBV/+qKDaElbacvp8OXHLQj7MB/52ViXTNvmSk=
 github.com/openctemio/ctis/v2/interop/csaf v0.1.0 h1:abP8MV/a2gfzztYyAlEtgQi9e3orpbPr3+4GugLa+H4=
@@ -307,8 +307,8 @@ github.com/openctemio/ctis/v2/interop/sarif v0.2.0 h1:LPOTT/27Q+5D8Mi+6nOYyl95sL
 github.com/openctemio/ctis/v2/interop/sarif v0.2.0/go.mod h1:ARJgk9nOK/kzPmXymt41HVP+aOn+j8BGDO8YRKCJUzQ=
 github.com/openctemio/ctis/v2/interop/spdx v0.1.0 h1:K5TuTScidghvGRvsvL6UR9uzQuAyQpR+S7b90ExdwMI=
 github.com/openctemio/ctis/v2/interop/spdx v0.1.0/go.mod h1:Z2QqE5zD0X6reTQxcbsXPDM9vD7T0DvofSFNEkr/0RY=
-github.com/openctemio/sdk-go v0.51.1-0.20261202044536-6b0d8983108f h1:+H5vQr4PAnhheYtqLdgvxQ9XkypDlepZ4nDkG1uQzug=
-github.com/openctemio/sdk-go v0.51.1-0.20261202044536-6b0d8983108f/go.mod h1:hdfIT0yF2fQiRq10i0iSFeBFS5Ux+XxY/GRyt7woX4A=
+github.com/openctemio/sdk-go v0.51.1-0.20261203054643-c94a0fbc191c h1:sTMP83eO6jhsySC0pJ0uBx596YxSf6o6EaCuUeh3JKc=
+github.com/openctemio/sdk-go v0.51.1-0.20261203054643-c94a0fbc191c/go.mod h1:+NU0/hLSAPpca46DDztJUs1RE641Atc+7EwEmjUNvfo=
 github.com/ory/dockertest/v3 v3.12.0 h1:3oV9d0sDzlSQfHtIaB5k6ghUCVMVLpAY8hwrqoCyRCw=
 github.com/ory/dockertest/v3 v3.12.0/go.mod h1:aKNDTva3cp8dwOWwb9cWuX84aH5akkxXRvO7KCwWVjE=
 github.com/pborman/getopt v0.0.0-20170112200414-7148bc3a4c30/go.mod h1:85jBQOZwpVEaDAr341tbn15RS4fCAsIst0qp7i8ex1o=
