@@ -57,3 +57,9 @@ ci-release:
 deploy-defaults:
   - '**/Dockerfile*'
   - docker/seccomp/**
+
+# Edge mode: the scope an edge works in, what leaves it, its keys and pairing,
+# the relay's mailboxes, and the outbox server (the one program that listens).
+edge:
+  - cmd/openctem-outbox/*.go
+  - listen_guard_test.go

@@ -123,6 +123,7 @@ as `openctemio/sensor`) as `<version>-<variant>` and `latest-<variant>`. The
 |---|---|---|
 | `default` | nuclei, subfinder, dnsx (and dnsx-enum, the same binary), naabu, httpx, katana | `-verbose` (the daemon with platform commands, the default mode; runs and reports every installed tool whose binary passes its check; the local policy's `tools.allow` narrows them) |
 | `opengrep`, `semgrep`, `trivy`, `betterleaks`, `nuclei` | that tool | `-tool <tool> --help` (pass a command line) |
+| `outbox` | none: `openctem-outbox`, the HTTPS outbox of an [edge](EDGE.md) host when there is no bucket. A separate program that serves the edge's sealed outbox folder read-only to the pinned relay sensor over mutual TLS; it binds the WireGuard address by default and refuses a public address without `--public` and `--allow-from` | `--help` |
 
 Every image is smoke-tested before it is published
 (`scripts/image-smoke-test.sh`): each bundled tool must run and

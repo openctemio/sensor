@@ -8,7 +8,7 @@ require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/openctemio/contract v1.6.1-0.20261112042759-cf68d4ca7454
 	github.com/openctemio/ctis/v2 v2.0.5
-	github.com/openctemio/sdk-go v0.51.1-0.20261117233817-f8315b68975c
+	github.com/openctemio/sdk-go v0.51.1-0.20261203054643-c94a0fbc191c
 	github.com/praetorian-inc/nerva v1.84.6
 	golang.org/x/net v0.63.0
 	golang.org/x/time v0.16.0
@@ -19,6 +19,8 @@ require (
 require (
 	connectrpc.com/connect v1.21.1 // indirect
 	github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 // indirect
+	github.com/aws/aws-sdk-go-v2 v1.49.0 // indirect
+	github.com/aws/smithy-go v1.28.11 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/blang/semver v3.5.1+incompatible // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
@@ -62,10 +64,11 @@ require (
 	github.com/hashicorp/go-retryablehttp v0.7.8 // indirect
 	github.com/in-toto/attestation v1.2.0 // indirect
 	github.com/in-toto/in-toto-golang v0.11.0 // indirect
-	github.com/klauspost/compress v1.20.4 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/oklog/ulid/v2 v2.1.1 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
+	github.com/openctemio/contract/syncfeed v0.0.0-20261203050518-76aa4b6c7dc4 // indirect
 	github.com/openctemio/ctis/v2/interop/csaf v0.1.0 // indirect
 	github.com/openctemio/ctis/v2/interop/cyclonedx v0.1.0 // indirect
 	github.com/openctemio/ctis/v2/interop/openvex v0.1.0 // indirect

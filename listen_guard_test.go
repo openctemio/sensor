@@ -92,6 +92,49 @@ var allowedListeners = map[string]string{
 	"github.com/openctemio/sdk-go/pkg/core.(*WebhookCollector).Start": "never constructed by the sensor",
 }
 
+// TestOutboundOnly_NoOutboxServer keeps the edge outbox server out of the
+// sensor's own code: only cmd/openctem-outbox (a separate binary) serves.
+func TestOutboundOnly_NoOutboxServer(t *testing.T) {
+	for _, p := range sensorPackages(t) {
+		if p.Module == nil || p.Module.Path != "github.com/openctemio/sensor" {
+			continue
+		}
+		for _, name := range p.GoFiles {
+			src, err := os.ReadFile(filepath.Join(p.Dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range []string{"outboxserver.NewServer", "outboxserver.ServerConfig", "outboxserver.Server{", "mailbox/outboxserver"} {
+				if bytes.Contains(src, []byte(s)) {
+					t.Errorf("%s uses %s: the outbox server runs only in cmd/openctem-outbox; sensors are outbound-only",
+						filepath.Join(p.ImportPath, name), s)
+				}
+			}
+		}
+	}
+}
+
+// TestOutboundOnly_OutboxServerNotInBinary builds the sensor and checks
+// that no code of the outbox server is in it.
+func TestOutboundOnly_OutboxServerNotInBinary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the sensor binary")
+	}
+	bin := filepath.Join(t.TempDir(), "sensor")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	out, err := exec.Command("go", "tool", "nm", bin).Output()
+	if err != nil {
+		t.Fatalf("go tool nm: %v", err)
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.Contains(line, "mailbox/outboxserver.") || strings.Contains(line, "mailbox/outboxserver.NewServer") || strings.Contains(line, "mailbox/outboxserver.(*guardListener)") {
+			t.Errorf("the sensor binary holds the outbox server: %s", strings.TrimSpace(line))
+		}
+	}
+}
+
 // TestOutboundOnly_NoWebhookCollector keeps the webhook collector, the one
 // SDK component that listens on the network, out of the sensor.
 func TestOutboundOnly_NoWebhookCollector(t *testing.T) {
