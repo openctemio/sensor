@@ -1,0 +1,6 @@
+### Added: edge mode, checks of your public attack surface from outside your network
+
+- `openctemio-sensor edge pair|run|status` runs the sensor on a host outside your network. It checks only the public scope the platform signed (passive discovery with subfinder and dnsx; httpx, and naabu's top ports, only on names you allow active checks on, never on an excluded, internal or out-of-scope name) and hands signed, encrypted pages to a mailbox: a bucket you own, the folder of an HTTPS outbox, or a folder carried across. It never listens and sends nothing else anywhere. Results are rewritten with only public, in-scope assets; details naming an internal address or name are removed before sealing. Tools run in the tool sandbox and cannot read the edge's keys.
+- Pairing is one code and one approval: the edge prints a 12-digit check to compare in the console. `SENSOR_EDGE_PAIR=deny` accepts only a code typed on the host's terminal.
+- A sensor inside your network carries the sealed objects for the platform when `SENSOR_EDGE_MAILBOXES` names the mailboxes; it holds no key that opens a page. `openctemio-sensor edge relay-key` creates its outbox client key and prints the pin.
+- Docs: docs/EDGE.md, docs/REFERENCE.md, README.md

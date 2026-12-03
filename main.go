@@ -224,6 +224,12 @@ func main() {
 		os.Exit(runSeccompProfileCommand(os.Args[2:], os.Stdout, os.Stderr))
 	}
 
+	// `openctemio-sensor edge …`: edge mode, outside the network, results
+	// through a mailbox (edge_cmd.go).
+	if len(os.Args) > 1 && os.Args[1] == "edge" {
+		os.Exit(runEdgeCommand(os.Args[2:], os.Stdout, os.Stderr, defaultEdgeDeps))
+	}
+
 	// `openctemio-sensor policy …`: the local policy tools (policy_cmd.go).
 	if len(os.Args) > 1 && os.Args[1] == "policy" {
 		os.Exit(runPolicyCommand(os.Args[2:], os.Stdout, os.Stderr))
@@ -971,6 +977,16 @@ func runDaemon(ctx context.Context, cfg *Config, opts daemonOptions) {
 	// requires it (a usage error on a sensor that cannot relay).
 	_, err = kit.ServeFeedRelay()
 	sensorkit.Exit(err)
+	// Edge relay (research/544): with SENSOR_EDGE_MAILBOXES set, the sensor
+	// carries sealed edge objects between those mailboxes and the platform
+	// in signed connector_sync commands. It holds no link key.
+	if boxes, err := edgeRelayMailboxes(os.Getenv); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(2)
+	} else if boxes != nil && !kit.ServeEdgeRelay(boxes) {
+		fmt.Fprintf(os.Stderr, "Error: %s is set but this sensor has no platform connection to carry edge objects over\n", sensorkit.EnvEdgeMailboxes)
+		os.Exit(2)
+	}
 	// CT lookups (lookup.ct@1): on by default on the same sensors as the
 	// feed relay, so a platform with no outbound access still monitors
 	// Certificate Transparency. SENSOR_CT_LOOKUP=0 turns them off, 1

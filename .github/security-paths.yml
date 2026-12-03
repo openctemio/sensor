@@ -63,3 +63,5 @@ deploy-defaults:
 edge:
   - cmd/openctem-outbox/*.go
   - listen_guard_test.go
+  - internal/edge/*.go
+  - edge_cmd.go

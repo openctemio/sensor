@@ -31,4 +31,6 @@
 # edge
 /cmd/openctem-outbox/*.go @0xmanhnv
 /listen_guard_test.go @0xmanhnv
+/internal/edge/*.go @0xmanhnv
+/edge_cmd.go @0xmanhnv
 # END security-paths
