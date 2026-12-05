@@ -307,8 +307,8 @@ github.com/openctemio/ctis/v2/interop/sarif v0.2.0 h1:LPOTT/27Q+5D8Mi+6nOYyl95sL
 github.com/openctemio/ctis/v2/interop/sarif v0.2.0/go.mod h1:ARJgk9nOK/kzPmXymt41HVP+aOn+j8BGDO8YRKCJUzQ=
 github.com/openctemio/ctis/v2/interop/spdx v0.1.0 h1:K5TuTScidghvGRvsvL6UR9uzQuAyQpR+S7b90ExdwMI=
 github.com/openctemio/ctis/v2/interop/spdx v0.1.0/go.mod h1:Z2QqE5zD0X6reTQxcbsXPDM9vD7T0DvofSFNEkr/0RY=
-github.com/openctemio/sdk-go v0.51.1-0.20261203054643-c94a0fbc191c h1:sTMP83eO6jhsySC0pJ0uBx596YxSf6o6EaCuUeh3JKc=
-github.com/openctemio/sdk-go v0.51.1-0.20261203054643-c94a0fbc191c/go.mod h1:+NU0/hLSAPpca46DDztJUs1RE641Atc+7EwEmjUNvfo=
+github.com/openctemio/sdk-go v0.52.0 h1:QmfvnhJe+V8oCaflMDaqlwDtoOG5eQxDt51X1M6WkY4=
+github.com/openctemio/sdk-go v0.52.0/go.mod h1:+NU0/hLSAPpca46DDztJUs1RE641Atc+7EwEmjUNvfo=
 github.com/ory/dockertest/v3 v3.12.0 h1:3oV9d0sDzlSQfHtIaB5k6ghUCVMVLpAY8hwrqoCyRCw=
 github.com/ory/dockertest/v3 v3.12.0/go.mod h1:aKNDTva3cp8dwOWwb9cWuX84aH5akkxXRvO7KCwWVjE=
 github.com/pborman/getopt v0.0.0-20170112200414-7148bc3a4c30/go.mod h1:85jBQOZwpVEaDAr341tbn15RS4fCAsIst0qp7i8ex1o=
