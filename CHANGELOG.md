@@ -16,6 +16,33 @@ Unreleased changes are kept one file per change in
 
 ## [Unreleased]
 
+## [v0.43.0] — 2026-12-05
+
+### Added: the setup checks this sensor reports are listed in a contract file
+
+- `testdata/check-registry.json` lists every setup check id and code the sensor reports besides the SDK's (for example `lookup.asn_dataset`). The platform copies it and a contract test there fails until its catalog explains each one, so a check no longer shows "the platform does not know this check yet". A test here fails when a check id or code in the code is missing from the list.
+
+### Added: edge mode, checks of your public attack surface from outside your network
+
+- `openctemio-sensor edge pair|run|status` runs the sensor on a host outside your network. It checks only the public scope the platform signed (passive discovery with subfinder and dnsx; httpx, and naabu's top ports, only on names you allow active checks on, never on an excluded, internal or out-of-scope name) and hands signed, encrypted pages to a mailbox: a bucket you own, the folder of an HTTPS outbox, or a folder carried across. It never listens and sends nothing else anywhere. Results are rewritten with only public, in-scope assets; details naming an internal address or name are removed before sealing. Tools run in the tool sandbox and cannot read the edge's keys.
+- Pairing is one code and one approval: the edge prints a 12-digit check to compare in the console. `SENSOR_EDGE_PAIR=deny` accepts only a code typed on the host's terminal.
+- A sensor inside your network carries the sealed objects for the platform when `SENSOR_EDGE_MAILBOXES` names the mailboxes; it holds no key that opens a page. `openctemio-sensor edge relay-key` creates its outbox client key and prints the pin.
+- Docs: docs/EDGE.md, docs/REFERENCE.md, README.md
+
+### Added: the `-outbox` image, an HTTPS outbox for an edge host without a bucket
+
+- `openctem-outbox` is a separate program in its own image (distroless, no shell, the only program in the image, user 999). It serves an edge sensor's sealed outbox folder read-only to the relay sensor whose key is pinned (`--client-pin`), accepts sealed scope documents into an inbox folder, and holds no key of the link. It binds the WireGuard address (`10.77.0.1:8443`) by default; an all-interfaces or public address needs `--public` and at least one `--allow-from` range and prints a warning that it opens the port. It refuses to start with a TLS key readable by others, the same (or nested) folder for outbox and inbox, or a file named like a key in either folder. `openctem-outbox init` creates the TLS key and prints the certificate the relay pins.
+- The image is built, smoke-tested and cosign-signed with the other variants (`<version>-outbox`).
+- Docs: docs/REFERENCE.md
+- An IPv4-mapped listen address (`[::ffff:0.0.0.0]`, `[::ffff:8.8.8.8]`) is judged as the IPv4 address it wraps, so it needs `--public` and `--allow-from` like the plain form.
+- Follow-up: a tailored seccomp profile for this image, published like the sensor image's. Until then the image runs with `--cap-drop ALL`, a read-only root, no shell and a single program, under the container runtime's default profile.
+
+### Changed: edge mode refuses active checks without the tool sandbox and its network confinement
+
+- With `SENSOR_SANDBOX=off`, `SENSOR_SANDBOX_NETWORK=off`, or a confinement the host cannot enforce, `edge run` runs passive discovery only and logs why. The gate resolves a name once and a tool resolves it again, so only the network confinement keeps a rebound name (the edge's own WireGuard address, cloud metadata) out of reach.
+- The loop says apart "waiting for the first scope document", "the scope is idle" and "the scope has expired".
+- `edge pair --code` warns that the code shows in the process list; the docs use `SENSOR_EDGE_PAIR_CODE` through `--env-file /dev/stdin` and a pinned image, and explain why `--allow-from` can fail closed when the outbox port is published with `-p`.
+
 ## [v0.42.1] — 2026-11-30
 
 ### Fixed: SAST and IaC findings show their code again
