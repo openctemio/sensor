@@ -10,7 +10,7 @@ require (
 	github.com/openctemio/contract/syncfeed v0.0.0-20261203050518-76aa4b6c7dc4
 	github.com/openctemio/ctis/v2 v2.0.5
 	github.com/openctemio/sdk-go v0.52.0
-	github.com/praetorian-inc/nerva v1.84.6
+	github.com/praetorian-inc/nerva v1.92.4
 	golang.org/x/net v0.63.0
 	golang.org/x/time v0.16.0
 	golang.org/x/tools v0.53.0
