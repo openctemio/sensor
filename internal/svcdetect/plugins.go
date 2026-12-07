@@ -41,7 +41,7 @@ import (
 //     identification).
 //
 //	plugin (type/name)  sends (Misconfigs false)                        why it is safe
-//	TCP/ftp             nothing (reads the greeting)                    read only
+//	TCP/ftp             nothing (reads the greeting)                    read only; the anonymous login is Misconfigs only
 //	TCP/smtp            EHLO example.com                                greeting; the relay test (MAIL/RCPT) is Misconfigs only
 //	TCPTLS/smtps        EHLO example.com over TLS                       same, over our TLS handshake
 //	TCP/pop3            one unknown command line                        provokes -ERR; no USER/PASS
