@@ -127,8 +127,10 @@ func lineServer(greeting, reply string) func(net.Conn) {
 const hostile = "\x1b]0;owned\x07\x1b[31mRED\x1b[0m\r\nlevel=ERROR msg=forged\x00\xff\xfe<script>alert(1)</script>\u202eevil"
 
 func TestHostileBanners(t *testing.T) {
-	// 64 KiB of greeting, read as an FTP banner.
-	big := serve(t, lineServer("220 FTP server ready "+hostile+strings.Repeat("A", 64<<10)+"\r\n", ""))
+	// 64 KiB of greeting, read as an FTP banner. nerva frames the banner as
+	// one RFC 959 reply, so the greeting is a multiline 220- reply: the
+	// hostile CR/LF then stays inside the banner instead of ending it.
+	big := serve(t, lineServer("220-FTP server ready "+hostile+strings.Repeat("A", 64<<10)+"\r\n220 ready\r\n", ""))
 	smtp := serve(t, lineServer("220-mail ESMTP "+hostile+"\r\n220 ready\r\n", "250-mail\r\n250 AUTH PLAIN\r\n"))
 	ssh := serve(t, func(c net.Conn) {
 		_, _ = io.WriteString(c, "SSH-2.0-Evil_1.0 "+hostile[:40]+"\r\n")
