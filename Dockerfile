@@ -60,7 +60,7 @@ ARG PIP_VERSION=26.2.1
 # -----------------------------------------------------------------------------
 # Stage: Build Go binary (standalone - for public distribution)
 # -----------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS builder
+FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 # hadolint ignore=DL3018
 RUN apk add --no-cache git ca-certificates tzdata
@@ -172,7 +172,7 @@ RUN set -eux; \
 # flags against (internal/recon/testdata/<tool>-<v>.help). Static binaries, no
 # cgo: the same target architecture as the runtime stage (CI builds each
 # architecture on its own runner).
-FROM public.ecr.aws/docker/library/golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS recon-build
+FROM public.ecr.aws/docker/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS recon-build
 ARG NUCLEI_VERSION=3.11.1
 ARG NUCLEI_COMMIT=a8c88feb4a1c8e961b7902534ce3af97e9d524a4
 ARG SUBFINDER_VERSION=2.17.0
@@ -489,7 +489,7 @@ CMD ["-verbose"]
 # from cmd/openctem-outbox, so the scanner and the server stay apart. It runs
 # no tool and links no tool host; the sensor binary never listens.
 # -----------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS builder-outbox
+FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder-outbox
 WORKDIR /src
 COPY . /src
 ARG TARGETOS
