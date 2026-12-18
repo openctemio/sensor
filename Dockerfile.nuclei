@@ -20,7 +20,7 @@
 # -----------------------------------------------------------------------------
 # Stage: Build Go binary
 # -----------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS builder
+FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 # hadolint ignore=DL3018
 RUN apk add --no-cache git ca-certificates tzdata
@@ -44,7 +44,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Stage: Build nuclei from source (same pinned Go toolchain and module floors as
 # the main Dockerfile's recon-build stage; keep the version and commit equal)
 # -----------------------------------------------------------------------------
-FROM public.ecr.aws/docker/library/golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS nuclei-build
+FROM public.ecr.aws/docker/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS nuclei-build
 ARG NUCLEI_VERSION=3.11.1
 ARG NUCLEI_COMMIT=a8c88feb4a1c8e961b7902534ce3af97e9d524a4
 # hadolint ignore=DL3018
