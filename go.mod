@@ -6,12 +6,12 @@ toolchain go1.27.4
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/openctemio/contract v1.6.1-0.20261112042759-cf68d4ca7454
+	github.com/openctemio/contract v1.6.1-0.20261218085703-36572d34330a
 	github.com/openctemio/contract/syncfeed v0.0.0-20261203050518-76aa4b6c7dc4
 	github.com/openctemio/ctis/v2 v2.0.5
-	github.com/openctemio/sdk-go v0.52.0
+	github.com/openctemio/sdk-go v0.52.1-0.20261218151838-c0727a01da4a
 	github.com/praetorian-inc/nerva v1.92.4
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/time v0.16.0
 	golang.org/x/tools v0.53.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -98,7 +98,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
