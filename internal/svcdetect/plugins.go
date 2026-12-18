@@ -52,6 +52,7 @@ import (
 //	TCP/MySQL           nothing (reads the server greeting)             the anonymous login is Misconfigs only
 //	TCP/mssql           TDS PRELOGIN (version, encryption options)      pre-login, no LOGIN7 (blank sa login is Misconfigs only)
 //	TCP/mongodb         hello / isMaster / buildInfo                    unauthenticated handshake commands; listDatabases is Misconfigs only
+//	TCPTLS/mongodb      the same over TLS                               same
 //	TCP/redis           PING, then INFO SERVER only when PING needs no  read-only commands; never AUTH
 //	                    password
 //	TCPTLS/redis        the same over TLS                               same
@@ -113,6 +114,7 @@ var allowList = []allowedPlugin{
 	{key: pluginKey{plugins.TCP, "rsync"}, talksFirst: true},
 	{key: pluginKey{plugins.TCP, "mssql"}},
 	{key: pluginKey{plugins.TCP, "mongodb"}},
+	{key: pluginKey{plugins.TCPTLS, "mongodb"}},
 	// Redis answered PING with PONG, not NOAUTH: commands run without a
 	// password (no AUTH was sent).
 	{key: pluginKey{plugins.TCP, "redis"}, anonymous: redisAnonymous},
