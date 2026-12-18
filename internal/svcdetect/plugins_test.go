@@ -43,6 +43,12 @@ const nervaModule = "github.com/praetorian-inc/nerva"
 // pkg/plugins gains redirect.go (URL path comparison) and
 // tlscheck_versions.go (Misconfigs-only TLS probes), catalog entries and
 // metadata fields; pluginutils is unchanged.
+//
+// v1.94.2 re-audit: only mongodb.go changed. Its Run body moved into
+// runMongoDB, unchanged apart from the transport and TLS flag on the
+// result, and a new TCPTLS/mongodb plugin runs the same handshake over the
+// TLS connection it is given (no dial, no credentials, listDatabases still
+// Misconfigs only). It is allowed like TCPTLS/redis.
 var auditedSources = map[string]string{
 	"pkg/plugins/finding_catalog.go":              "b159be10821a221080ea8b9b5cbb5cb243baf71a2ef5ab9ca139b6e65e38aaf8",
 	"pkg/plugins/plugins.go":                      "3bfb9216313aaf4c76a3032eab1e5a7fc9681e8a44eb262c27edb4aa1938e36e",
@@ -66,7 +72,7 @@ var auditedSources = map[string]string{
 	"pkg/plugins/services/ftp/ftp.go":             "af7d9447d19472edcfdcddbb83745bb65bc0c4e1e4d94a235969b00855f74c6c",
 	"pkg/plugins/services/imap/imap.go":           "03c6a6104ca7b6b62435c81c9ae093f30603387ea481191a4c2de788bf9edd07",
 	"pkg/plugins/services/memcached/memcached.go": "3eed9421ea883ba078c91078e17284ae2cc533795602bad99ffa7be578eec8e7",
-	"pkg/plugins/services/mongodb/mongodb.go":     "14d14722ab9eff8125e55b36f330849f2142f6630b015179dacf74925774208b",
+	"pkg/plugins/services/mongodb/mongodb.go":     "65caabf0f0a2615d61531289432b57fdf283934e0dc5ccb7ea6c0e54881e0b06",
 	"pkg/plugins/services/mssql/mssql.go":         "54587aa33ab027c49b24d8194b5bbfcfde6535f6db8fa61356ad8137b5809b67",
 	"pkg/plugins/services/mysql/mysql.go":         "dcd9edd93b78d6a8df34dbf6c9aedeb4afea878c7d8e3569168c3dcd37bbc1aa",
 	"pkg/plugins/services/pop3/pop3.go":           "5e66d40921f0673f464b6c55d129fc764b9fcaf0021d100271bc92b8d6d2afde",
