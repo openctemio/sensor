@@ -48,10 +48,11 @@ func TestUnverifiedJobNeedingPoolCredentialsIsRefusedSecretsUnverified(t *testin
 	stop := startProbeSensor(t, conformance.SensorEndpoint{URL: f.URL(), APIKey: f.APIKey}, d)
 	t.Cleanup(stop)
 
+	// "acknowledged" is the claimed state, not an outcome: wait past it.
 	deadline := time.Now().Add(30 * time.Second)
 	var state, detail string
 	for time.Now().Before(deadline) {
-		if state, detail = f.CommandState(id); state != "" && state != "pending" && state != "claimed" && state != "running" {
+		if state, detail = f.CommandState(id); state != "" && state != "pending" && state != "claimed" && state != "acknowledged" && state != "running" {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
