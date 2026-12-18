@@ -487,6 +487,12 @@ A sensor has three kinds of outbound traffic, each with its own setting
   `SENSOR_SCAN_PROXY=direct` so scanners connect directly (content downloads
   keep using the proxy), or `SENSOR_SCAN_PROXY=inherit` to keep the
   inheritance on purpose (the warning stops).
+- `SENSOR_SCAN_PROXY` applies only to tools that run without network
+  confinement. A confined tool's only way out is the sensor's own
+  forwarder, so it never sees the sensor's proxy variables, whatever this
+  setting says. If the sensor's host reaches the internet only through a
+  corporate proxy, enter that proxy in the console as an organization proxy
+  pool (below): that is how confined scans use it.
 - Content downloads check the target address **before** they use the proxy,
   so the proxy cannot be used to reach private or cloud-metadata addresses.
 - For a TLS-inspecting proxy, mount its CA and set `SENSOR_CA_CERT_FILE`. It
@@ -515,8 +521,8 @@ sensor whose pool is set no scan without it.
 A sensor with `SENSOR_SCAN_EGRESS=direct-only` reports `egress.host-direct@1`
 (not on a shared sensor): the platform runs its scans direct, and the console
 shows its network path as "Direct (set on the sensor host)" rather than as a
-sensor to upgrade. The platform holds its jobs only when the organization
-requires a proxy.
+sensor to upgrade. The platform holds its jobs only when a pool is chosen for
+this sensor itself (there is no organization-wide "proxy required" setting).
 
 Validate jobs (finding re-checks) go through the same pool as the scans, so a
 re-check comes from the address the scan came from: the sensor reports
@@ -568,6 +574,21 @@ Which built-in tools go through the pool:
 - HTTP CONNECT proxies must allow CONNECT to the ports you scan: many allow
   only 443 by default, which turns a port scan or a plain-HTTP target into
   refusals. SOCKS5 proxies have no such limit.
+- A connection the proxy fails to set up (refused, reset, a broken reply) is
+  tried once more through the same proxy after a short random pause before
+  it counts against that proxy. After three failures in a row the sensor
+  stops using the proxy for the job for a while (30 s, doubling up to
+  10 min; 3 s doubling up to 30 s when it is the pool's only proxy) and
+  moves to the next one. When no proxy of the pool is usable, a connection
+  waits a few seconds for one to be tried again instead of failing at once.
+  A connection the pool cannot carry is a coverage gap of its host, never a
+  direct connection.
+- A pool with one proxy has nothing to fail over to: add a second proxy so
+  scans keep running when one fails. When the platform has quarantined every
+  proxy of the pool, it holds the sensor's jobs until the first one is back
+  (the run page says until when) rather than sending them without a proxy.
+- DNS is never proxied: target names are resolved on the sensor (a
+  `socks5h://` proxy gets the name only for targets scoped by name).
 - At the end of each pooled job the sensor reports, per endpoint, the
   tunnels that worked and the failures by class (`proxy_down`,
   `proxy_auth`, `target_unreachable`, `target_refused`) and the handshake
