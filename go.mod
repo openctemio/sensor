@@ -9,7 +9,7 @@ require (
 	github.com/openctemio/contract v1.6.1-0.20261218085703-36572d34330a
 	github.com/openctemio/contract/syncfeed v0.0.0-20261203050518-76aa4b6c7dc4
 	github.com/openctemio/ctis/v2 v2.0.5
-	github.com/openctemio/sdk-go v0.52.1-0.20261218171901-ece1cca33bc1
+	github.com/openctemio/sdk-go v0.53.0
 	github.com/praetorian-inc/nerva v1.94.2
 	golang.org/x/net v0.65.0
 	golang.org/x/time v0.16.0
