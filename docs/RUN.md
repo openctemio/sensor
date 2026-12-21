@@ -118,6 +118,7 @@ container.
 | `state/` | The sensor's identity: its private key, client certificate and pinned CAs, and the renewed API key | **Yes.** It is the sensor's only credential. Back it up encrypted, never share it, never run two sensors from one copy. Without it the sensor must be paired again. |
 | `store/` | The encrypted local store: keys of the sealed outbox items, the job journal, `master.key` | **Yes**, with the outbox. `SENSOR_STORE_KEY_FILE` can point at a mounted secret to keep the key off the volume. |
 | `outbox/` | Results not yet accepted by the platform (encrypted) | **Yes.** Without it, results queued during an outage or an upgrade are lost. One sensor per outbox. |
+| `requests/` | The request log: what each job sent to its targets, for 30 days (encrypted with the keys in `store/`) | To answer "was this you?" later, yes. The sensor works without it. |
 | `workspaces/` | Per-job scratch directories, removed when a job ends | No. Swept at start. |
 | `content/` | Scanner content (nuclei templates; trivy database and semgrep rules on the per-tool images) | No. A cache, downloaded again when missing. |
 
@@ -158,6 +159,7 @@ The common ones. Every setting is in the
 | Data | `SENSOR_STATE_DIR`, `SENSOR_OUTBOX_DIR`, `SENSOR_STORE_DIR`, `SENSOR_WORKSPACE_DIR` | under `/var/lib/openctem` | Move a directory elsewhere. Each is checked at start. |
 | Limits | `SENSOR_MAX_JOBS` | from CPU, memory and tool cost | Cap on jobs at once, 1 to 100. |
 | Limits | `SENSOR_OUTBOX_MAX_BYTES`, `SENSOR_OUTBOX_MAX_AGE` | `1GiB`, `168h` | Outbox disk cap and age. |
+| Limits | `SENSOR_REQUEST_LOG`, `SENSOR_REQUEST_LOG_MAX_MB` | `on`, 1024 | The request log and the disk it may use, in MiB (16 to 65536). `off` keeps no log. |
 | Limits | `SENSOR_PACING_LEVEL` | `standard` | The most one target host gets from a job on this sensor: `gentle` (5 requests per second, 2 in flight), `standard` (20, 8) or `fast` (100, 25). A job's signed budget and the local policy's `rate.max_host_rps` and `rate.max_host_inflight` can only lower it: the lowest limit wins. See [REFERENCE.md](REFERENCE.md#per-host-budget). |
 | Limits | `SENSOR_NUCLEI_MAX_RATE_LIMIT`, `SENSOR_NUCLEI_MAX_CONCURRENCY`, `SENSOR_NUCLEI_MAX_BULK_SIZE` | 150, 25, 25 | The operator's ceilings for nuclei. |
 | Safety | `SENSOR_SANDBOX` | `auto` | `required` refuses to start unless every sandbox control is enforced. In `auto`, when the sandbox cannot be enforced (launcher failure, blocked user namespaces, no Landlock) tools that contact their targets (tier T1 and above) are refused with `unconfined_sandbox`; passive lookups still run. `off` runs every tool unconfined (an explicit acknowledgement). The compose examples set `required`. |
