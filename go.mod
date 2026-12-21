@@ -9,9 +9,10 @@ require (
 	github.com/openctemio/contract v1.6.1-0.20261218085703-36572d34330a
 	github.com/openctemio/contract/syncfeed v0.0.0-20261203050518-76aa4b6c7dc4
 	github.com/openctemio/ctis/v2 v2.0.5
-	github.com/openctemio/sdk-go v0.53.1-0.20261221164621-5d2ff0da9074
+	github.com/openctemio/sdk-go v0.53.1-0.20261221213731-c55d12ff8a01
 	github.com/praetorian-inc/nerva v1.94.2
 	golang.org/x/net v0.65.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/time v0.16.0
 	golang.org/x/tools v0.54.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -102,7 +103,6 @@ require (
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260706201446-f0a921348800 // indirect
