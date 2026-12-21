@@ -735,15 +735,24 @@ func (s *Scanner) runAnnotated(ctx context.Context, args []string, env map[strin
 		timeout = DefaultTimeout
 	}
 
+	writePaths := sandboxWritePaths(env, s.OutputFile)
+	// The checks the run really sent, for the job's run log.
+	trace := startCheckTrace(ctx)
+	if trace != nil {
+		args = append(slices.Clone(args), "-trace-log", trace.path)
+		writePaths = append(writePaths, trace.dir)
+	}
 	execResult, err := core.ExecuteScanner(ctx, &core.ExecConfig{
 		Binary:     binary,
 		Args:       args,
 		Env:        env,
 		Timeout:    timeout,
 		Verbose:    s.Verbose,
-		WritePaths: sandboxWritePaths(env, s.OutputFile),
+		WritePaths: writePaths,
 		Limits:     limits,
 	})
+	// Also after a run that failed or was stopped: its requests were sent.
+	trace.finish(ctx, ann)
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute nuclei: %w", err)

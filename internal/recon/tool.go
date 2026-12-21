@@ -11,6 +11,7 @@ import (
 	"github.com/openctemio/sdk-go/pkg/adapt"
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/ctis"
+	"github.com/openctemio/sdk-go/pkg/runlog"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/toolhost"
 	"github.com/openctemio/sdk-go/pkg/tool"
 	"github.com/openctemio/sensor/internal/reachobs"
@@ -199,6 +200,10 @@ func (s *Scanner) outOfProcess(ctx context.Context, targets []string, opts *core
 		// budget's requests per second.
 		run.HostBudget = toolrun.BudgetFor(toolrun.Budget(opts), nil)
 		run.PortProbes = true
+	}
+	// The probes a tool runs on every target (httpx) go to the job's run log.
+	if c, ok := rs.(interface{ Checks() []string }); ok {
+		runlog.FromContext(ctx).AddChecks(c.Checks()...)
 	}
 	res, _, err := toolrun.Run(ctx, p.tool, targets, local, run)
 	if err != nil {

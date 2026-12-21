@@ -3,9 +3,11 @@ package nuclei
 import (
 	"context"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/openctemio/sdk-go/pkg/runlog"
 	"github.com/openctemio/sdk-go/pkg/tool"
 	"github.com/openctemio/sensor/internal/toolrun"
 )
@@ -54,9 +56,14 @@ func TestRetestNucleiFindings(t *testing.T) {
 			{Ref: "f-class", Target: "t1", Kind: tool.RetestFinding, RuleID: "wp-brute-force-login"},
 		},
 	}
-	out, err := Retest(context.Background(), ValidateOptions{Binary: bin, Target: "http://ignored.example", TemplateID: "ignored"}, task)
+	rec := runlog.NewRecorder()
+	out, err := Retest(runlog.WithRecorder(context.Background(), rec), ValidateOptions{Binary: bin, Target: "http://ignored.example", TemplateID: "ignored"}, task)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The job's run log lists the templates that were sent, no other.
+	if checks := rec.Summary().Checks; !slices.Equal(checks, []string{"clean-detect", "clean-nomatch"}) {
+		t.Errorf("checks in the run log: %v", checks)
 	}
 	got := map[string]tool.Verdict{}
 	for _, v := range out.Verdicts {

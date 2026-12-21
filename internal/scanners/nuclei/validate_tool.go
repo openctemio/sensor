@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/openctemio/sdk-go/pkg/core"
+	"github.com/openctemio/sdk-go/pkg/runlog"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/toolhost"
 	"github.com/openctemio/sdk-go/pkg/tool"
 	"github.com/openctemio/sensor/internal/toolrun"
@@ -39,6 +40,7 @@ func validateOutOfProcess(ctx context.Context, opts ValidateOptions) (*ValidateR
 	local.Target = ""
 	// The re-verification sends the template to the target: it runs under
 	// the per-host budget like a scan.
+	runlog.FromContext(ctx).AddChecks(opts.TemplateID)
 	res, _, err := toolrun.RunRaw(ctx, ValidateTool, []string{target}, local, toolhost.RunOptions{HostBudget: opts.runBudget()})
 	if err != nil {
 		if ctx.Err() != nil {
