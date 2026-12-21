@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/openctemio/sdk-go/pkg/runlog"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/toolhost"
 	"github.com/openctemio/sdk-go/pkg/tool"
 	"github.com/openctemio/sensor/internal/toolrun"
@@ -52,7 +53,27 @@ func Retest(ctx context.Context, opts ValidateOptions, task tool.Task) (*toolhos
 	task.Local = raw
 	// A retest sends each finding's template to its target: it runs under
 	// the per-host budget like a scan.
-	return toolrun.RunTask(ctx, ValidateTool, task, toolhost.RunOptions{HostBudget: opts.runBudget()})
+	out, err := toolrun.RunTask(ctx, ValidateTool, task, toolhost.RunOptions{HostBudget: opts.runBudget()})
+	recordRetestChecks(ctx, task.Retest, out)
+	return out, err
+}
+
+// recordRetestChecks puts the templates that were sent in the job's run log:
+// an item with a conclusion, or with requests (an excluded template, or one
+// for a target that is down, sent nothing).
+func recordRetestChecks(ctx context.Context, items []tool.RetestItem, out *toolhost.Outcome) {
+	if out == nil {
+		return
+	}
+	sent := map[string]bool{}
+	for _, v := range out.Verdicts {
+		sent[v.Ref] = v.Verdict == tool.StillPresent || v.Verdict == tool.Fixed || len(v.Requests) > 0
+	}
+	for _, it := range items {
+		if sent[it.Ref] {
+			runlog.FromContext(ctx).AddChecks(it.RuleID)
+		}
+	}
 }
 
 // retestValidateTool is the retest handler in the tool child.

@@ -132,6 +132,9 @@ func RunContent(ctx context.Context, t tool.Tool, targets []string, local any, c
 	// recorder, also when the task failed (a target with no route fails
 	// the run, and is the outcome the result must carry).
 	recordReach(ctx, t.Manifest(), targets, out)
+	// The checks it ran go to the job's run log, also when it failed: its
+	// requests were sent.
+	recordChecks(ctx, out.Report)
 	if out.Err != nil && out.Status != tool.StatusPartial {
 		return nil, out, fmt.Errorf("%s: %w", t.Manifest().Name, out.Err)
 	}

@@ -43,6 +43,21 @@ const ruleSourceKey = "rule-source"
 // TemplateDigest returns "sha256:<hex>" of the template file at path when
 // it resolves (symlinks included) to a regular file inside one of roots.
 func TemplateDigest(path string, roots []string) (string, bool) {
+	real, ok := insideRoots(path, roots)
+	if !ok {
+		return "", false
+	}
+	raw, err := readRegular(real, maxTemplateBytes)
+	if err != nil {
+		return "", false
+	}
+	sum := sha256.Sum256(raw)
+	return "sha256:" + hex.EncodeToString(sum[:]), true
+}
+
+// insideRoots resolves path (symlinks included) and reports whether it lies
+// inside one of roots.
+func insideRoots(path string, roots []string) (string, bool) {
 	if path == "" || len(roots) == 0 {
 		return "", false
 	}
@@ -50,7 +65,6 @@ func TemplateDigest(path string, roots []string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	inside := false
 	for _, r := range roots {
 		if r == "" {
 			continue
@@ -60,19 +74,10 @@ func TemplateDigest(path string, roots []string) (string, bool) {
 			continue
 		}
 		if rel, err := filepath.Rel(rr, real); err == nil && filepath.IsLocal(rel) {
-			inside = true
-			break
+			return real, true
 		}
 	}
-	if !inside {
-		return "", false
-	}
-	raw, err := readRegular(real, maxTemplateBytes)
-	if err != nil {
-		return "", false
-	}
-	sum := sha256.Sum256(raw)
-	return "sha256:" + hex.EncodeToString(sum[:]), true
+	return "", false
 }
 
 // resolveTemplatePath makes a template path nuclei printed absolute: an

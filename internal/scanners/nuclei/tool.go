@@ -14,6 +14,7 @@ import (
 	"github.com/openctemio/sdk-go/pkg/tool"
 	"github.com/openctemio/sensor/internal/egressenv"
 	"github.com/openctemio/sensor/internal/reachobs"
+	"github.com/openctemio/sensor/internal/runchecks"
 	"github.com/openctemio/sensor/internal/scanners/importparse"
 	"github.com/openctemio/sensor/internal/toolrun"
 )
@@ -141,12 +142,24 @@ func runTool(ctx tool.Context, task tool.Task, _ json.RawMessage) error {
 		sc.webScoped = true
 	}
 	opts := local.Scan.options()
+	// The checks this task runs go to the sensor with its report, also when
+	// it fails or is stopped (runchecks; toolrun takes them off).
+	checks := runchecks.New()
+	run := withCheckSet(ctx, checks)
+	defer func() {
+		for _, r := range checks.Reports() {
+			if err := ctx.Emit().Report(r); err != nil {
+				ctx.Log().Warn("nuclei: the list of checks run was refused", "error", err.Error())
+				return
+			}
+		}
+	}()
 	if len(task.Targets) == 1 {
 		t := task.Targets[0]
 		if err := validateRun(opts); err != nil {
 			return tool.Failed(err)
 		}
-		res, err := sc.execute(ctx, t.Value, "", opts, t.Value)
+		res, err := sc.execute(run, t.Value, "", opts, t.Value)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -172,7 +185,7 @@ func runTool(ctx tool.Context, task tool.Task, _ json.RawMessage) error {
 	}
 	n := 0
 	rules := ruleSet{}
-	err := core.RunWaves(ctx, values, "", TargetWaves, func(wctx context.Context, wave []string) error {
+	err := core.RunWaves(run, values, "", TargetWaves, func(wctx context.Context, wave []string) error {
 		res, err := sc.scanTargetsDirect(wctx, wave, opts)
 		if err != nil {
 			if ctx.Err() != nil {

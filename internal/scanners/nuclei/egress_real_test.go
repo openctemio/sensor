@@ -12,11 +12,13 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/openctemio/sdk-go/pkg/core"
+	"github.com/openctemio/sdk-go/pkg/runlog"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/egress/upstream"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/executor"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/toolhost"
@@ -136,13 +138,19 @@ func TestRealNucleiThroughThePool(t *testing.T) {
 
 	s := NewScanner()
 	s.Binary = bin
-	res, err := s.Scan(context.Background(), strings.Replace(hs.URL, "127.0.0.1", "localhost", 1),
+	rec := runlog.NewRecorder()
+	res, err := s.Scan(runlog.WithRecorder(context.Background(), rec), strings.Replace(hs.URL, "127.0.0.1", "localhost", 1),
 		&core.ScanOptions{CustomTemplateDir: writeWebScopeTemplates(t), Egress: pool})
 	if err != nil {
 		t.Fatalf("scan: %v", err)
 	}
 	if !contains(site.served(), "/public/ok") || !strings.Contains(string(res.RawOutput), "ws-allowed") {
 		t.Fatalf("the target was not reached through the pool; served %v (%.500s)", site.served(), res.Error)
+	}
+	// The job's run log names what nuclei really sent, confined or not:
+	// every template of the run, though not every one matched.
+	if sum := rec.Summary(); !slices.Contains(sum.Checks, "tenant:ws-allowed") || sum.ChecksTotal != len(webScopeTemplates) {
+		t.Fatalf("checks in the run log: %v", sum.Checks)
 	}
 	tunnels := proxy.tunnels()
 	if len(tunnels) == 0 {
