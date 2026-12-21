@@ -242,6 +242,8 @@ volumes:
   - `store/`: the encrypted local store (the per-organization keys of the
     sealed outbox items, the job journal). It must be on the same volume as
     `outbox/`: an outbox restored without its store cannot be read.
+  - `requests/`: the request log, what each job sent to its targets in the
+    last 30 days (see [Request log](#request-log)).
   - `workspaces/`: per-job scratch directories, removed when the job ends and
     swept at start. Disposable.
   - `content/`: the scanner content cache (trivy DB, nuclei templates,
@@ -750,6 +752,22 @@ says when there is work, and the daemon polls only then:
 | `rotate_key` | renews the key now (when key auto-renewal is on, see "API key renewal"), saving it to the credentials file |
 | `update`, unknown | logged only |
 
+### Request log
+
+When somebody asks "was this you?", the sensor can answer to the second. It
+writes one line for each request a job sent to a target: time, host, address,
+port and tool, and for plain HTTP also the method, path and status. The sensor
+does not open HTTPS, so **an HTTPS line has no path, method or status**.
+Bodies, headers and query strings are never written, and parts of a path that
+look like a credential are replaced.
+
+Only traffic that goes through the sensor's own forwarder is logged: the
+tools of a job with network confinement (see [Tool sandbox](#tool-sandbox)). The log is kept for 30
+days in `requests/`, compressed and encrypted per organization, at most 64 MiB
+per job and 1 GiB in all (`SENSOR_REQUEST_LOG_MAX_MB`). The oldest jobs go
+first, and half of the log goes when the disk is needed for results. Nothing in
+it leaves the sensor. `SENSOR_REQUEST_LOG=off` keeps no log.
+
 ### Data volume
 
 The sensor keeps everything it must not lose under `/var/lib/openctem`:
@@ -759,6 +777,7 @@ The sensor keeps everything it must not lose under `/var/lib/openctem`:
 | `state/` | identity (signing key, sensor ID), renewed API key, tool cost history | `SENSOR_STATE_DIR` |
 | `outbox/` | results not yet accepted by the platform, the outbox key | `SENSOR_OUTBOX_DIR` |
 | `store/` | encrypted local store: keys of the sealed outbox items, job journal, `master.key` | `SENSOR_STORE_DIR` |
+| `requests/` | request log of the last 30 days, encrypted with the keys in `store/` | beside `store/` |
 | `workspaces/` | per-job scratch directories (disposable) | `SENSOR_WORKSPACE_DIR` |
 | `content/` | scanner content cache (disposable) | `SENSOR_CONTENT_DIR` |
 
@@ -970,6 +989,8 @@ heartbeat (the API stores it with the sensor).
 | `SENSOR_STORE_DIR` | `store/` next to the outbox directory | the encrypted local store; keep it on the same volume as the outbox |
 | `SENSOR_STORE_KEY_FILE` | `<store dir>/master.key`, created on first start (0600) | the store's master key; point it at a mounted secret (a Docker/Kubernetes secret, mode 0600) so the key is not on the data volume. Never put the key in the image |
 | `SENSOR_WORKSPACE_DIR` | `workspaces/` next to the outbox directory | per-job workspaces (0700), swept at start |
+| `SENSOR_REQUEST_LOG` | `on` | `off` keeps no [request log](#request-log) |
+| `SENSOR_REQUEST_LOG_MAX_MB` | `1024` | disk the request log may use, in MiB (16 to 65536) |
 
 **Local store (sdk-go v0.36.0).** New outbox items are
 sealed under a per-organization key held in the store. Items written by an
