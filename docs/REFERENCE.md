@@ -1524,6 +1524,25 @@ A host with no open port is not counted either way. Only the job's own
 targets are recorded; an address is kept only inside an address or range
 target. A scan with an unreached target completes as partial coverage.
 
+### Run log
+
+Each result carries a short record of what the job sent (`run_log` in the
+result metadata), so the platform can answer "was this traffic yours?". Per
+host: requests, connections, the first and the last time, and answers by
+status class, counted by the task's forwarder (inside TLS it sees connections,
+not status codes). Per job: the tool, whether the traffic left directly or
+through the organization's proxy pool, and the checks that ran:
+
+- nuclei: the id of every template that sent a request, also when nothing
+  matched. The sensor reads nuclei's trace log through a pipe while the scan
+  runs: nothing is stored on disk, and URLs are not kept. An organization's own
+  template is listed as `tenant:<id>`. Not on Windows, which has no such pipes.
+- httpx: the probes the scan asked for (`status-code`, `title`, `tls-grab`, ...).
+
+At most 2,000 hosts and 5,000 checks are listed per job; the totals count all.
+A job whose traffic does not pass the task's forwarder has no per-host part.
+No URL, header, body or credential is in the record.
+
 ### Reach probe
 
 On the platform's request the sensor tests whether it reaches a job's
