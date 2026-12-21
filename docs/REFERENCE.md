@@ -1536,7 +1536,8 @@ through the organization's proxy pool, and the checks that ran:
 - nuclei: the id of every template that sent a request, also when nothing
   matched. The sensor reads nuclei's trace log through a pipe while the scan
   runs: nothing is stored on disk, and URLs are not kept. An organization's own
-  template is listed as `tenant:<id>`. Not on Windows, which has no such pipes.
+  template is listed as `tenant:<id>`. Linux only (the images): on macOS and Windows the
+  scan runs without this list.
 - httpx: the probes the scan asked for (`status-code`, `title`, `tls-grab`, ...).
 
 At most 2,000 hosts and 5,000 checks are listed per job; the totals count all.

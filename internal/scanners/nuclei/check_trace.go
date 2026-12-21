@@ -7,6 +7,12 @@ package nuclei
 // that log as it is written, through a named pipe in the run's own
 // directory: nothing is stored, however long the run is, and only the
 // template's id is kept (never the URL).
+//
+// The pipe must be read for as long as nuclei runs. nuclei opens its trace
+// file read-write, so it is a reader of the pipe itself: closing the
+// sensor's end would not fail its writes, they would wait for ever once the
+// pipe is full, and the scan with them. A reader that stops is therefore
+// replaced (drain), never just closed.
 
 import (
 	"bufio"
@@ -19,6 +25,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openctemio/sdk-go/pkg/core"
@@ -33,6 +40,8 @@ const (
 	traceLineBytes = 64 << 10
 	// traceDrain bounds the wait for the last lines after nuclei ended.
 	traceDrain = 5 * time.Second
+	// traceRetry is the pause before a stopped read is taken up again.
+	traceRetry = 10 * time.Millisecond
 	// templateIDBytes is how much of a template file is read for its id
 	// (the first key of a template).
 	templateIDBytes = 8 << 10
@@ -52,14 +61,19 @@ func withCheckSet(ctx context.Context, s *runchecks.Set) context.Context {
 // checkTrace reads one run's trace log.
 type checkTrace struct {
 	dir, path string
-	r, w      *os.File
+	w         *os.File
 	done      chan struct{}
 	templates map[string]bool
+
+	mu sync.Mutex
+	r  *os.File
+	// ended: nuclei is gone, so a read that stops is the end.
+	ended bool
 }
 
 // startCheckTrace opens the pipe nuclei writes its trace log to (nil when
-// nobody asks for the checks, or this system has no named pipes: the run
-// goes on without them).
+// nobody asks for the checks, or this is not Linux: the run goes on without
+// them).
 func startCheckTrace(ctx context.Context) *checkTrace {
 	if set, _ := ctx.Value(checkSetKey{}).(*runchecks.Set); set == nil && runlog.FromContext(ctx) == nil {
 		return nil
@@ -73,14 +87,44 @@ func startCheckTrace(ctx context.Context) *checkTrace {
 		_ = os.RemoveAll(dir)
 		return nil
 	}
-	go func() {
-		defer close(t.done)
-		t.read(t.r)
-	}()
+	go t.drain()
 	return t
 }
 
-// read collects the template of every line until the last writer is gone.
+// drain reads the pipe until nuclei has ended. A read that stops before
+// that is taken up again, on a fresh read end when one opens.
+func (t *checkTrace) drain() {
+	defer close(t.done)
+	for {
+		t.mu.Lock()
+		r := t.r
+		t.mu.Unlock()
+		t.read(r)
+		if !t.reopen() {
+			return
+		}
+		time.Sleep(traceRetry)
+	}
+}
+
+// reopen replaces the read end after a read stopped; false when nuclei has
+// ended and nothing is left to read. The new end is opened before the old
+// one is closed; when none opens, the old one is tried again.
+func (t *checkTrace) reopen() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.ended {
+		return false
+	}
+	if r, err := openReadEnd(t.path); err == nil {
+		_ = t.r.Close()
+		t.r = r
+	}
+	return true
+}
+
+// read collects the template of every line until the last writer is gone or
+// a read fails.
 func (t *checkTrace) read(r io.Reader) {
 	br := bufio.NewReaderSize(r, traceLineBytes)
 	for {
@@ -125,8 +169,11 @@ func (t *checkTrace) finish(ctx context.Context, ann annotation) {
 	if t == nil {
 		return
 	}
+	t.mu.Lock()
+	t.ended = true
 	_ = t.w.Close()
 	_ = t.r.SetReadDeadline(time.Now().Add(traceDrain))
+	t.mu.Unlock()
 	<-t.done
 	_ = t.r.Close()
 	_ = os.RemoveAll(t.dir)

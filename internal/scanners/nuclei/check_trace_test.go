@@ -1,4 +1,4 @@
-//go:build unix
+//go:build linux
 
 package nuclei
 
@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/runlog"
@@ -114,5 +115,70 @@ func TestCheckIDReadsOnlyTemplates(t *testing.T) {
 		if got := checkID(in, []string{root}, nil); got != want {
 			t.Errorf("checkID(%s) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// The reader stops while the run goes on: a writer that holds the pipe
+// read-write, as nuclei does (so a closed read end would not fail its
+// writes), pushes far more than a pipe holds and never waits for good. The
+// run's end is still clean and what came after the stop is recorded.
+func TestTraceNeverBlocksTheWriter(t *testing.T) {
+	rec := runlog.NewRecorder()
+	ctx := runlog.WithRecorder(context.Background(), rec)
+	tr := startCheckTrace(ctx)
+	if tr == nil {
+		t.Fatal("no trace")
+	}
+	w, err := os.Create(tr.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	stop := func() {
+		tr.mu.Lock()
+		defer tr.mu.Unlock()
+		_ = tr.r.Close()
+	}
+	line := []byte(`{"template":"tls-version","type":"ssl","input":"` + strings.Repeat("x", 1000) + `"}` + "\n")
+	for i := range 4000 { // 4 MB; a pipe holds 64 KiB
+		if i%1000 == 0 {
+			stop()
+		}
+		if err := w.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(line); err != nil {
+			t.Fatalf("write %d: %v", i, err)
+		}
+	}
+	if _, err := w.WriteString(`{"template":"last-one","type":"ssl"}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	tr.finish(ctx, annotation{})
+	if got := rec.Summary().Checks; !slices.Equal(got, []string{"last-one", "tls-version"}) {
+		t.Fatalf("checks %v", got)
+	}
+	if _, err := os.Stat(tr.dir); !os.IsNotExist(err) {
+		t.Fatalf("the pipe's directory is left: %v", err)
+	}
+}
+
+// Stopped at the very end, with nothing left to write: finish returns.
+func TestTraceFinishAfterTheReaderStopped(t *testing.T) {
+	ctx := runlog.WithRecorder(context.Background(), runlog.NewRecorder())
+	tr := startCheckTrace(ctx)
+	if tr == nil {
+		t.Fatal("no trace")
+	}
+	tr.mu.Lock()
+	_ = tr.r.Close()
+	tr.mu.Unlock()
+	done := make(chan struct{})
+	go func() { defer close(done); tr.finish(ctx, annotation{}) }()
+	select {
+	case <-done:
+	case <-time.After(2 * traceDrain):
+		t.Fatal("finish did not return")
 	}
 }
