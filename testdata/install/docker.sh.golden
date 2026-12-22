@@ -1,0 +1,134 @@
+#!/bin/sh
+# Installs the OpenCTEM sensor v0.45.0 on this host with Docker.
+# To install, run the same command again with "| sh" at the end.
+#
+# It runs with your Docker rights. It starts one container that connects out
+# to the platform only, on a read-only root filesystem and with no
+# capability, and shows the code an administrator enters in the console.
+# Nothing runs until the last line, so a copy that was cut off does nothing.
+
+say() { printf '%s\n' "$*"; }
+die() { printf '\n%s\n' "$*" >&2; exit 1; }
+
+undo() {
+  # Only what this run made: a container or volume that was here stays.
+  [ "$made_container" = 0 ] || docker rm -f "$name" >/dev/null 2>&1 || true
+  [ "$made_volume" = 0 ] || docker volume rm "$volume" >/dev/null 2>&1 || true
+  [ -z "$tmp" ] || rm -f "$tmp/seccomp.json" "$tmp/error"
+  [ -z "$tmp" ] || rmdir "$tmp" 2>/dev/null || true
+  made_container=0 made_volume=0 tmp=
+}
+fail() { undo; die "$@"; }
+
+find_image() {
+  image=''
+  [ -z "$image" ] || return 0
+  ids=$(docker image ls --no-trunc --quiet --filter 'label=io.openctem.sensor.version=v0.45.0' --filter 'label=io.openctem.sensor.profile=standard' | sort -u)
+  case "$ids" in
+    '') die 'Docker no longer has the image this command came from. Run the command again.' ;;
+    *[!a-z0-9:]*) die "This host has several builds of this sensor release:
+$(docker image ls --filter 'label=io.openctem.sensor.version=v0.45.0' --filter 'label=io.openctem.sensor.profile=standard' --format '  {{.Repository}}:{{.Tag}}  {{.ID}}')
+Run the command again and name the right one after the address, such as --image ID." ;;
+  esac
+  image=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ids" | sed -n 1p)
+  [ -n "$image" ] || image=$ids
+}
+
+start() { # start [docker run flag...]: the sensor, locked down
+  docker run -d --name "$name" --restart unless-stopped --hostname "$(uname -n)" \
+    --read-only --cap-drop ALL --security-opt no-new-privileges:true "$@" \
+    --stop-timeout 45 --dns-search . --tmpfs /tmp -e XDG_CONFIG_HOME=/tmp/.config -e XDG_CACHE_HOME=/tmp/.cache \
+    -e SENSOR_KILL_SWITCH_FILE=/etc/openctem/STOP -v /etc/openctem:/etc/openctem:ro \
+    -v "$volume":/var/lib/openctem \
+    -e 'SENSOR_API_URL=https://ctem.example.com' \
+    -e 'SENSOR_JOIN=acme.AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA4z4nuc' \
+    "$image" >/dev/null 2>"$tmp/error"
+}
+
+show() { # show SINCE: what the sensor says about its pairing; 0 once it is paired
+  on=0
+  docker logs -f --since "$1" "$name" 2>&1 | {
+    while IFS= read -r line; do
+      case "$line" in
+        'Paired:'* | 'Enrolled:'*) say "$line"; exit 0 ;;
+        *'Identity: key-bound sensor'*) say 'This sensor is already paired and runs again.'; exit 0 ;;
+        'This sensor has no identity yet'* | 'Resuming the pairing request'* | 'Error'* | 'Pairing '* | 'Warning'* | 'WARNING'*) on=1 ;;
+      esac
+      [ "$on" = 0 ] || say "$line"
+    done
+    exit 1
+  }
+}
+
+main() {
+  set -eu
+  name='openctem-sensor'
+  volume=$name-data
+  made_container=0 made_volume=0 tmp=
+
+  command -v docker >/dev/null 2>&1 || die 'Docker is not installed on this host.'
+  case "$(docker --version 2>/dev/null)" in
+    *[Pp]odman*) die 'The short command does not support Podman. Use "Show every step" in the console.' ;;
+  esac
+  security=$(docker info --format '{{.SecurityOptions}}' 2>/dev/null) ||
+    die 'Docker is not running, or this user may not use it. Start it, or run the command as a user of the docker group.'
+  case "$security" in
+    *name=rootless*) die 'The short command does not support rootless Docker. Use "Show every step" in the console.' ;;
+  esac
+  if docker container inspect "$name" >/dev/null 2>&1; then
+    die "$name already exists on this host. Nothing was changed.
+See its code:  docker logs $name
+Start clean:   docker rm -f $name && docker volume rm $volume
+               This gives up the sensor's identity and results it has not
+               delivered yet: this host then pairs as a new sensor."
+  fi
+  find_image
+  tmp=$(mktemp -d) || die 'Cannot write a temporary file: the disk of this host is full, or its temporary directory is read-only. Nothing was installed.'
+  trap 'undo; exit 130' INT TERM HUP
+
+  if docker volume inspect "$volume" >/dev/null 2>&1; then
+    say "Found the data of an earlier $name: the sensor keeps its identity."
+  else
+    docker volume create "$volume" >/dev/null 2>"$tmp/error" ||
+      fail "Docker could not make the volume $volume: $(sed -n '$p' "$tmp/error") Nothing was installed."
+    made_volume=1
+  fi
+  docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    -v "$volume":/var/lib/openctem "$image" install --check-data 2>"$tmp/error" ||
+    fail "$(sed -n '$p' "$tmp/error")
+Nothing was installed. Fix this and run the command again."
+
+  cat >"$tmp/seccomp.json" <<'OPENCTEM_SECCOMP' || fail 'The disk of this host is full. Nothing was installed. Free some space and run the command again.'
+<docker/seccomp/sensor.json>
+OPENCTEM_SECCOMP
+
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  made_container=1
+  if ! start --security-opt seccomp="$tmp/seccomp.json"; then
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    if start; then
+      say "Note: this host does not accept the sensor's system call filter, so the sensor runs with Docker's own."
+      say 'Scans that need network confinement go to other sensors.'
+    else
+      fail "Docker could not start the sensor: $(sed -n '$p' "$tmp/error") Nothing was installed."
+    fi
+  fi
+  # From here on the sensor stays, whatever happens to this terminal.
+  made_container=0 made_volume=0
+  undo
+  trap 'say; say "Stopped watching. $name keeps running: docker logs -f $name"; exit 130' INT TERM HUP
+  say "Started $name."
+
+  tries=0
+  while ! show "$since"; do
+    docker container inspect "$name" >/dev/null 2>&1 || die "$name was removed."
+    tries=$((tries + 1))
+    [ "$tries" -lt 3 ] || die "The sensor stops before it is paired; its last lines are above.
+See more:     docker logs $name
+Start clean:  docker rm -f $name && docker volume rm $volume, then run the command again."
+    since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    sleep 3
+  done
+}
+
+main "$@"

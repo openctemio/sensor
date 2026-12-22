@@ -1,0 +1,31 @@
+#!/bin/sh
+# A stand-in for docker in the install script's tests: keeps containers and
+# volumes as files in $FAKE and writes every call to $FAKE/calls.
+printf '%s\n' "$*" >>"$FAKE/calls"
+has() { [ -e "$FAKE/set/$1" ]; }
+case "$1 ${2:-}" in
+  '--version '*) if has podman; then echo 'podman version 5'; else echo 'Docker version 29'; fi ;;
+  'info '*)
+    if has stopped; then echo 'cannot connect' >&2; exit 1; fi
+    if has rootless; then echo '[name=seccomp name=rootless]'; else echo '[name=seccomp]'; fi ;;
+  'image ls') if has no-image; then :; elif has two-images; then case "$*" in *Repository*) printf '  ghcr.io/openctemio/sensor:v0.45.0  aa\n  local/sensor:dev  bb\n' ;; *) printf 'sha256:aa\nsha256:bb\n' ;; esac; elif false; then printf 'sha256:aa\nsha256:bb\n'; else printf 'sha256:aa\nsha256:aa\n'; fi ;;
+  'image inspect') if has local-image; then echo; else echo 'ghcr.io/openctemio/sensor@sha256:dd'; fi ;;
+  'container inspect') [ -e "$FAKE/container-$3" ] ;;
+  'volume inspect') [ -e "$FAKE/volume-$3" ] ;;
+  'volume create') if has no-volume; then echo 'no space left on device' >&2; exit 1; fi; : >"$FAKE/volume-$3" ;;
+  'volume rm') rm "$FAKE/volume-$3" ;;
+  'rm -f') rm "$FAKE/container-$3" 2>/dev/null ;;
+  'run --rm') if has disk-full; then echo "The disk of this host is full: the sensor's data volume has no room." >&2; exit 1; fi ;;
+  'run -d')
+    : >"$FAKE/container-$4"
+    for a in "$@"; do
+      case "$a" in seccomp=*)
+        cp "${a#seccomp=}" "$FAKE/profile"
+        if has no-seccomp; then echo 'seccomp is not supported' >&2; exit 125; fi ;;
+      esac
+    done
+    if has no-start; then echo 'docker: Error response from daemon: no space left on device.' >&2; exit 125; fi ;;
+  'logs -f')
+    if [ -e "$FAKE/log2" ] && [ -e "$FAKE/followed" ]; then cat "$FAKE/log2"; else : >"$FAKE/followed"; cat "$FAKE/log"; fi ;;
+  *) echo "unexpected: docker $*" >&2; exit 99 ;;
+esac
