@@ -994,6 +994,10 @@ func runDaemon(ctx context.Context, cfg *Config, opts daemonOptions) {
 	// requires them (a usage error on a sensor that cannot serve them).
 	_, err = kit.ServeCTLookup()
 	sensorkit.Exit(err)
+	// DNS posture lookups (check.dns_posture@1): on by default on the same
+	// sensors, so the platform needs no DNS access of its own for them.
+	// SENSOR_DNS_POSTURE=0 turns them off, 1 requires them.
+	sensorkit.Exit(serveDNSPosture(kit, postureResolver))
 	if httpIdentityApplied() {
 		// One capability for the whole feature: the job's identification on
 		// every request, its locked names, the owner's local http.headers,

@@ -244,22 +244,27 @@ else
 fi
 fi
 
-# The CT lookup (lookup.ct@1) is compiled into every profile's runtime and
-# served only by a shared (platform) sensor: an organization's sensor that
-# requires it (SENSOR_CT_LOOKUP=1) must refuse to start and say why, which
-# proves the passive image carries it without a platform.
+# The lookups (lookup.ct@1, check.dns_posture@1) are compiled into every
+# profile's runtime and served only by a shared (platform) sensor: an
+# organization's sensor that requires one must refuse to start and say why,
+# which proves the passive image carries it without a platform.
 if [ "$variant" != browser ] && [ "$variant" != relay ]; then
-  set +e
-  out=$(timeout 60 docker run --rm -e SENSOR_API_URL=http://127.0.0.1:9 -e SENSOR_API_KEY=smoke -e SENSOR_TOOLS= -e SENSOR_CT_LOOKUP=1 \
-    --entrypoint openctemio-sensor "$image" -daemon -enable-commands 2>&1)
-  rc=$?
-  set -e
-  if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && printf '%s\n' "$out" | grep -q 'SENSOR_CT_LOOKUP=1: only a shared (platform) sensor answers CT lookups'; then
-    echo "  CT lookup: compiled in; an organization's sensor refuses SENSOR_CT_LOOKUP=1 (exit $rc)"
-  else
-    fail "CT lookup: SENSOR_CT_LOOKUP=1 on an organization's sensor should refuse to start naming the reason; exit $rc:"
-    printf '%s\n' "$out" | tail -n 15 | sed 's/^/    /' >&2
-  fi
+  while IFS='|' read -r setting what; do
+    set +e
+    out=$(timeout 60 docker run --rm -e SENSOR_API_URL=http://127.0.0.1:9 -e SENSOR_API_KEY=smoke -e SENSOR_TOOLS= -e "$setting=1" \
+      --entrypoint openctemio-sensor "$image" -daemon -enable-commands 2>&1 </dev/null)
+    rc=$?
+    set -e
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && printf '%s\n' "$out" | grep -q "$setting=1: only a shared (platform) sensor answers $what"; then
+      echo "  $what: compiled in; an organization's sensor refuses $setting=1 (exit $rc)"
+    else
+      fail "$what: $setting=1 on an organization's sensor should refuse to start naming the reason; exit $rc:"
+      printf '%s\n' "$out" | tail -n 15 | sed 's/^/    /' >&2
+    fi
+  done <<'LOOKUPS'
+SENSOR_CT_LOOKUP|CT lookups
+SENSOR_DNS_POSTURE|DNS posture lookups
+LOOKUPS
 fi
 
 if [ "$variant" = opengrep ]; then
@@ -283,7 +288,8 @@ if [ "$variant" = relay ]; then
   # binary is the only executable file in the image (no shell, no Python, no
   # scanner), it registers no tool, and its daemon requires the feed relay:
   # an organization's sensor (an API key, not a shared sensor of the
-  # instance) refuses to start and says why, and so does SENSOR_CT_LOOKUP=1.
+  # instance) refuses to start and says why, and so do SENSOR_CT_LOOKUP=1 and
+  # SENSOR_DNS_POSTURE=1.
   relay_ok=1
   # A program is any ELF file (executable bit or not), or a script whose
   # interpreter is in the image. The base image's data files and a script
@@ -326,15 +332,20 @@ if [ "$variant" = relay ]; then
     fail "relay daemon added a scanner: $(printf '%s\n' "$out" | grep -E 'Added scanner:' | paste -sd' ' -)"
     relay_ok=0
   fi
-  set +e
-  out=$(timeout 60 docker run --rm -e SENSOR_API_URL=http://127.0.0.1:9 -e SENSOR_API_KEY=smoke -e SENSOR_CT_LOOKUP=1 "$image" 2>&1)
-  rc=$?
-  set -e
-  if [ "$rc" -ne 2 ] || ! printf '%s\n' "$out" | grep -q 'the relay image serves no CT lookups'; then
-    fail "relay image with SENSOR_CT_LOOKUP=1: exit $rc, want 2 refusing CT lookups:"
-    printf '%s\n' "$out" | tail -n 15 | sed 's/^/    /' >&2
-    relay_ok=0
-  fi
+  while IFS='|' read -r setting what; do
+    set +e
+    out=$(timeout 60 docker run --rm -e SENSOR_API_URL=http://127.0.0.1:9 -e SENSOR_API_KEY=smoke -e "$setting=1" "$image" 2>&1 </dev/null)
+    rc=$?
+    set -e
+    if [ "$rc" -ne 2 ] || ! printf '%s\n' "$out" | grep -q "the relay image serves no $what"; then
+      fail "relay image with $setting=1: exit $rc, want 2 refusing $what:"
+      printf '%s\n' "$out" | tail -n 15 | sed 's/^/    /' >&2
+      relay_ok=0
+    fi
+  done <<'LOOKUPS'
+SENSOR_CT_LOOKUP|CT lookups
+SENSOR_DNS_POSTURE|DNS posture lookups
+LOOKUPS
   user=$(docker image inspect --format '{{.Config.User}}' "$image")
   if [ "$user" != "999:999" ]; then
     fail "relay image runs as '$user', want 999:999"

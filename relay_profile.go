@@ -37,6 +37,11 @@ var errRelayOff = &sensorkit.Error{Code: sensorkit.ExitUsage, Err: errors.New("t
 var errRelayCT = &sensorkit.Error{Code: sensorkit.ExitUsage, Err: errors.New("the relay image serves no CT lookups (" +
 	sensorkit.EnvCTLookup + "=1); run the standard image on a shared sensor for them, or unset it")}
 
+// errRelayDNS: nor are DNS posture lookups. A relay contacts the feed origins
+// only.
+var errRelayDNS = &sensorkit.Error{Code: sensorkit.ExitUsage, Err: errors.New("the relay image serves no DNS posture lookups (" +
+	sensorkit.EnvDNSPosture + "=1); run the standard image on a shared sensor for them, or unset it")}
+
 // serveRelayOnly turns the feed relay on (required: a relay sensor that
 // cannot relay fails at start, naming the reason) and withdraws every
 // capability that would let the platform place a job here. The shared
@@ -54,6 +59,9 @@ func serveRelayOnly(kit relayKit) error {
 	}
 	if strings.TrimSpace(os.Getenv(sensorkit.EnvCTLookup)) == "1" {
 		return errRelayCT
+	}
+	if strings.TrimSpace(os.Getenv(sensorkit.EnvDNSPosture)) == "1" {
+		return errRelayDNS
 	}
 	on, err := kit.ServeFeedRelay()
 	if err != nil {
