@@ -3,7 +3,7 @@
 # (README.md). Every sensor has its own env file, data volume, network and
 # policy directory; compose.yaml holds the shared hardened settings.
 #
-#   ./sensors.sh add NAME --api-url URL [--ca-sha256 HEX[,HEX] | --ca-file FILE] [--pairing-code XXXX-XXXX] [--no-start]
+#   ./sensors.sh add NAME --api-url URL [--join VALUE] [--ca-sha256 HEX[,HEX] | --ca-file FILE] [--pairing-code XXXX-XXXX] [--no-start]
 #                                   add one sensor, start it and pair it: it prints a link to open
 #                                   in the console (pick its fingerprint, approve); ends once paired
 #   ./sensors.sh pair NAME [--pairing-code XXXX-XXXX]
@@ -323,12 +323,13 @@ check_ca_pem() { # check_ca_pem FLAG FILE: a readable file with PEM certificates
 }
 
 cmd_add() {
-  local name="${1:-}" api_url="" code="" ca_file="" ca_sha="" start=1
+  local name="${1:-}" api_url="" code="" join="" ca_file="" ca_sha="" start=1
   [[ -n "$name" ]] || usage
   shift
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --api-url) api_url="${2:-}"; shift ;;
+      --join) join="${2:-}"; shift ;;
       --pairing-code) code="${2:-}"; shift ;;
       --ca-file) ca_file="${2:-}"; shift ;;
       --ca-sha256) ca_sha="${2:-}"; shift ;;
@@ -340,6 +341,9 @@ cmd_add() {
   # The name becomes a service, a volume, a network and a directory.
   [[ "$name" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "NAME: lowercase letters, digits and -, starting with a letter (at most 31)"
   [[ -z "$code" || "$code" =~ ^[A-Z0-9]{4}-[A-Z0-9]{4}$ ]] || die "--pairing-code is XXXX-XXXX"
+  # The organization, a dot, base64url; the sensor checks the rest.
+  [[ -z "$join" || "$join" =~ ^[a-z0-9]+(-[a-z0-9]+)*\.[A-Za-z0-9_-]{40,4000}$ ]] ||
+    die "the --join value is incomplete: copy the whole command from the console again"
   [[ -z "$api_url" || "$api_url" =~ ^https?://[^[:space:]]+$ ]] || die "--api-url is an http(s) URL"
   [[ -n "$api_url" || "$start" == 0 ]] ||
     die "--api-url is the platform's address (the one you sign in to), e.g. --api-url https://openctem.example.com"
@@ -365,6 +369,8 @@ cmd_add() {
   # Owner-only: the env file holds the pairing code (or a key).
   (umask 077 && mkdir -p "sensors/$name")
   mkdir -m 0755 "sensors/$name/policy"
+  local join_line="# SENSOR_JOIN=<the --join value of the console's command>"
+  [[ -z "$join" ]] || join_line="SENSOR_JOIN=$join"
   local ca_line="# SENSOR_CA_CERT_FILE=/etc/openctem/policy/platform-ca.pem"
   local sha_line="# SENSOR_CA_SHA256=<sha256 of the platform's root CA, hex>"
   [[ -z "$ca_sha" ]] || sha_line="SENSOR_CA_SHA256=$ca_sha"
@@ -378,6 +384,9 @@ cmd_add() {
 # Sensor "$name": read by docker compose for this service only.
 SENSOR_API_URL=${api_url:-https://openctem.example.com}
 SENSOR_NAME=$name
+# Your organization and the platform's public fingerprints, from the
+# console's command. Not a secret.
+$join_line
 # Single use; sensors.sh clears it once the sensor is paired. Empty: the
 # sensor prints its own code and a link to approve it on.
 SENSOR_PAIRING_CODE=$code

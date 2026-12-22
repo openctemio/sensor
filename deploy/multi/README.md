@@ -76,7 +76,11 @@ leave a stale download that makes the next one hang until the container
 runtime restarts). Nothing needs editing: the sensor follows the
 organization's scope ([The local policy is optional](#the-local-policy-is-optional)).
 
-- A platform with a private certificate authority: add `--ca-sha256 HEX`
+- The console's **Add sensor** command carries `--join VALUE`: your
+  organization and the platform's public fingerprints (pairing key, job-signing
+  root, private certificate authority). The sensor joins only that
+  organization and refuses another platform. It is not a secret.
+- A platform with a private certificate authority, without `--join`: add `--ca-sha256 HEX`
   (the SHA-256 of the platform's ROOT CA, from the console's install command;
   the sensor fetches the CA itself) or `--ca-file platform-ca.pem` (the
   command prints the subject and SHA-256 of every certificate in the file).
@@ -134,7 +138,7 @@ in its `sensor.env`.
 
 | Task | Command |
 |---|---|
-| Add, start and pair one sensor | `./sensors.sh add acme --api-url URL [--ca-sha256 HEX \| --ca-file FILE]` |
+| Add, start and pair one sensor | `./sensors.sh add acme --api-url URL [--join VALUE] [--ca-sha256 HEX \| --ca-file FILE]` |
 | Trust a private CA on an existing sensor | `./sensors.sh set-ca acme --sha256 HEX` or `--file FILE` (writes `sensor.env`, recreates the container) |
 | Mark a sensor's scan traffic | `./sensors.sh set-header acme X-Netops dc1` / `./sensors.sh unset-header acme X-Netops` (at most 4; [Headers](#mark-a-sensors-scan-traffic)) |
 | Update the kit's own files | `./sensors.sh self-update vX.Y.Z` ([Update the kit](#update-the-kit)) |

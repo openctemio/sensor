@@ -607,6 +607,10 @@ LABEL org.opencontainers.image.title="OpenCTEM Platform Sensor"
 LABEL org.opencontainers.image.description="Platform-managed security scanning sensor"
 LABEL org.opencontainers.image.source="https://github.com/openctemio/sensor"
 LABEL io.openctem.sensor.profile="standard"
+# The version, so the script of `openctemio-sensor install` finds the image it
+# was printed by (install_cmd.go).
+ARG VERSION=dev
+LABEL io.openctem.sensor.version="${VERSION}"
 
 COPY --from=platform-fs /out/etc/passwd /out/etc/group /etc/
 COPY --from=platform-fs --chown=999:999 /out/home/openctem /home/openctem

@@ -6,10 +6,10 @@ toolchain go1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/openctemio/contract v1.6.1-0.20261218085703-36572d34330a
+	github.com/openctemio/contract v1.6.1-0.20261222150824-49b7b86633b2
 	github.com/openctemio/contract/syncfeed v0.0.0-20261203050518-76aa4b6c7dc4
 	github.com/openctemio/ctis/v2 v2.0.5
-	github.com/openctemio/sdk-go v0.53.1-0.20261221213731-c55d12ff8a01
+	github.com/openctemio/sdk-go v0.55.0
 	github.com/praetorian-inc/nerva v1.94.2
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
@@ -21,8 +21,8 @@ require (
 require (
 	connectrpc.com/connect v1.21.1 // indirect
 	github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 // indirect
-	github.com/aws/aws-sdk-go-v2 v1.50.0 // indirect
-	github.com/aws/smithy-go v1.30.1 // indirect
+	github.com/aws/aws-sdk-go-v2 v1.51.1 // indirect
+	github.com/aws/smithy-go v1.31.2 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/blang/semver v3.5.1+incompatible // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
@@ -99,7 +99,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

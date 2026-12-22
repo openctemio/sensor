@@ -77,9 +77,7 @@ func TestResolveDialTargets(t *testing.T) {
 
 func TestRunSafeCheck_SSRFBlockedTargetRefused(t *testing.T) {
 	// IMDS is hard-blocked regardless of the private-target opt-in.
-	old := allowPrivateTargets
-	allowPrivateTargets = true
-	defer func() { allowPrivateTargets = old }()
+	hostPrivateTargets(t, true)
 
 	outcome, _, ev := RunSafeCheck(context.Background(), "http://169.254.169.254/latest/meta-data", 2*time.Second)
 	if outcome != "error" {
@@ -118,9 +116,7 @@ func TestRunNucleiValidate_NoSignature(t *testing.T) {
 // The nuclei re-verify reuses the safe-check SSRF guard: a hard-blocked target
 // is refused before nuclei is ever invoked.
 func TestRunNucleiValidate_SSRFBlockedTargetRefused(t *testing.T) {
-	old := allowPrivateTargets
-	allowPrivateTargets = true // IMDS is hard-blocked regardless of the opt-in
-	defer func() { allowPrivateTargets = old }()
+	hostPrivateTargets(t, true) // IMDS is hard-blocked regardless of the opt-in
 
 	outcome, _, ev := RunNucleiValidate(context.Background(), "cmd-2",
 		"http://169.254.169.254/latest/meta-data", "apache-struts-rce", "", 2*time.Second, false)
@@ -136,9 +132,7 @@ func TestRunNucleiValidate_SSRFBlockedTargetRefused(t *testing.T) {
 // path (proven here via the SSRF guard resolving the verdict without a live
 // nuclei binary), never to safe-check reachability.
 func TestValidatingCommandExecutor_RoutesNucleiKind(t *testing.T) {
-	old := allowPrivateTargets
-	allowPrivateTargets = true
-	defer func() { allowPrivateTargets = old }()
+	hostPrivateTargets(t, true)
 
 	inner := &stubExecutor{}
 	e := NewValidatingCommandExecutor(inner, false)

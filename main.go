@@ -219,6 +219,12 @@ func main() {
 		os.Exit(runPairCommand(os.Args[2:], os.Stdout, os.Stderr, defaultPairDeps))
 	}
 
+	// `openctemio-sensor install URL`: the script that installs this image
+	// on its host (install_cmd.go).
+	if len(os.Args) > 1 && os.Args[1] == "install" {
+		os.Exit(runInstallCommand(os.Args[2:], os.Stdout, os.Stderr, defaultInstallDeps))
+	}
+
 	// `openctemio-sensor seccomp-profile`: the container seccomp profile of
 	// this release, for the install commands (seccomp_cmd.go).
 	if len(os.Args) > 1 && os.Args[1] == "seccomp-profile" {

@@ -306,6 +306,8 @@ func TestAddArguments(t *testing.T) {
 	for name, args := range map[string][]string{
 		"no api url":   {"add", "delta"},
 		"bad api url":  {"add", "delta", "--api-url", "ftp://x"},
+		"cut join":     {"add", "delta", "--api-url", "https://x.example.com", "--join", "acme.AQE"},
+		"join quote":   {"add", "delta", "--api-url", "https://x.example.com", "--join", "acme." + strings.Repeat("A", 60) + "'"},
 		"missing ca":   {"add", "delta", "--api-url", "https://x.example.com", "--ca-file", "/nonexistent"},
 		"ca not a PEM": {"add", "delta", "--api-url", "https://x.example.com", "--ca-file", notPEM},
 	} {
@@ -334,6 +336,25 @@ func TestAddArguments(t *testing.T) {
 	}
 	if st, _ := os.Stat(filepath.Join(dir, "sensors", "delta", "sensor.env")); st.Mode().Perm() != 0o600 {
 		t.Errorf("sensor.env mode %v", st.Mode().Perm())
+	}
+}
+
+// The join value of the console's command reaches the sensor's settings; a
+// kit without one keeps a commented line that says where it comes from.
+func TestAddJoin(t *testing.T) {
+	dir, run, _ := setup(t)
+	join := "acme." + strings.Repeat("Ab-_", 30)
+	if out, err := run("add", "delta", "--api-url", "https://x.example.com", "--join", join, "--no-start"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if env := readEnv(t, dir, "delta"); !strings.Contains(env, "\nSENSOR_JOIN="+join+"\n") {
+		t.Errorf("join value not written:\n%s", env)
+	}
+	if out, err := run("add", "epsilon", "--api-url", "https://x.example.com", "--no-start"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if env := readEnv(t, dir, "epsilon"); strings.Contains(env, "\nSENSOR_JOIN=") || !strings.Contains(env, "# SENSOR_JOIN=") {
+		t.Errorf("without a join value:\n%s", env)
 	}
 }
 

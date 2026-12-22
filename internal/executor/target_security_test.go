@@ -1,30 +1,40 @@
 package executor
 
 import (
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/openctemio/sdk-go/pkg/core"
 )
 
 // Tests for the two-tier scanner-target SSRF guard introduced in
 // the 2026-04 audit batch. Focus on the hard-vs-soft split: no env
-// var (not even a deliberately-flipped allowPrivateTargets) may
+// var (not even SENSOR_ALLOW_PRIVATE_TARGETS=1) may
 // open the hard-blocked CIDRs — that is the whole reason the split
 // exists.
 
 func TestMain(m *testing.M) {
 	// Pin the production posture regardless of whatever the harness
-	// env carries. Each test flips allowPrivateTargets locally as
-	// needed.
-	allowPrivateTargets = false
+	// env carries. Each test sets the switch with hostPrivateTargets.
+	_ = os.Unsetenv(core.EnvSensorAllowPrivateTargets)
 	m.Run()
+}
+
+// hostPrivateTargets sets the host's private-range switch for one test.
+func hostPrivateTargets(t *testing.T, allowed bool) {
+	t.Helper()
+	v := ""
+	if allowed {
+		v = "1"
+	}
+	t.Setenv(core.EnvSensorAllowPrivateTargets, v)
 }
 
 // --- default mode: all private blocked ---
 
 func TestValidateScannerTarget_DefaultMode_BlocksPrivate(t *testing.T) {
-	prev := allowPrivateTargets
-	allowPrivateTargets = false
-	defer func() { allowPrivateTargets = prev }()
+	hostPrivateTargets(t, false)
 
 	blocked := []string{
 		"http://10.0.0.5/",
@@ -43,9 +53,7 @@ func TestValidateScannerTarget_DefaultMode_BlocksPrivate(t *testing.T) {
 }
 
 func TestValidateScannerTarget_DefaultMode_AllowsPublic(t *testing.T) {
-	prev := allowPrivateTargets
-	allowPrivateTargets = false
-	defer func() { allowPrivateTargets = prev }()
+	hostPrivateTargets(t, false)
 
 	// Bare IP literals so the test doesn't depend on external DNS.
 	public := []string{
@@ -62,9 +70,7 @@ func TestValidateScannerTarget_DefaultMode_AllowsPublic(t *testing.T) {
 // --- opt-in mode: RFC1918/ULA pass, hard-blocked stay blocked ---
 
 func TestValidateScannerTarget_AllowPrivate_ScansRFC1918(t *testing.T) {
-	prev := allowPrivateTargets
-	allowPrivateTargets = true
-	defer func() { allowPrivateTargets = prev }()
+	hostPrivateTargets(t, true)
 
 	allowed := []string{
 		"http://10.0.0.5/",      // corp internal
@@ -87,9 +93,7 @@ func TestValidateScannerTarget_AllowPrivate_ScansRFC1918(t *testing.T) {
 // refused. If this ever starts passing, the opt-in has become a
 // backdoor to credentials-leak territory.
 func TestValidateScannerTarget_AllowPrivate_HardBlockedStays(t *testing.T) {
-	prev := allowPrivateTargets
-	allowPrivateTargets = true
-	defer func() { allowPrivateTargets = prev }()
+	hostPrivateTargets(t, true)
 
 	mustStillFail := []string{
 		"http://127.0.0.1/",                         // loopback
@@ -125,9 +129,7 @@ func TestValidateScannerTarget_AliasesBlockedInBothModes(t *testing.T) {
 	}
 	for _, mode := range []bool{false, true} {
 		t.Run("allowPrivate="+boolString(mode), func(t *testing.T) {
-			prev := allowPrivateTargets
-			allowPrivateTargets = mode
-			defer func() { allowPrivateTargets = prev }()
+			hostPrivateTargets(t, mode)
 			for _, u := range aliases {
 				if err := validateScannerTarget(u); err == nil {
 					t.Errorf("alias %q must be blocked in both modes", u)
@@ -158,9 +160,7 @@ func TestValidateScannerTarget_EmptyInputPasses(t *testing.T) {
 // --- bare-IP path (no DNS round-trip) ---
 
 func TestValidateScannerTarget_BareIP_AllowPrivate(t *testing.T) {
-	prev := allowPrivateTargets
-	allowPrivateTargets = true
-	defer func() { allowPrivateTargets = prev }()
+	hostPrivateTargets(t, true)
 	// Plain IP literal — should route through the "ip := net.ParseIP"
 	// branch without a DNS lookup. Pin that the two-tier policy
 	// applies identically to bare IPs.
@@ -175,36 +175,30 @@ func TestValidateScannerTarget_BareIP_AllowPrivate(t *testing.T) {
 // The blocked-address matrix, through the guard the scans use.
 func TestBlockedIP_Matrix(t *testing.T) {
 	t.Run("hard-blocked always blocked", func(t *testing.T) {
-		prev := allowPrivateTargets
 		for _, on := range []bool{false, true} {
-			allowPrivateTargets = on
+			hostPrivateTargets(t, on)
 			for _, ip := range []string{"127.0.0.1", "169.254.169.254", "100.64.0.5", "224.1.2.3"} {
 				if validateScannerTarget(ip) == nil {
 					t.Errorf("allowPrivate=%v: %s MUST be hard-blocked", on, ip)
 				}
 			}
 		}
-		allowPrivateTargets = prev
 	})
 
 	t.Run("rfc1918 conditional on allowPrivate", func(t *testing.T) {
-		prev := allowPrivateTargets
-		defer func() { allowPrivateTargets = prev }()
-		allowPrivateTargets = false
+		hostPrivateTargets(t, false)
 		if validateScannerTarget("10.0.0.1") == nil {
 			t.Error("allowPrivate=false: 10.0.0.1 must be blocked")
 		}
-		allowPrivateTargets = true
+		hostPrivateTargets(t, true)
 		if validateScannerTarget("10.0.0.1") != nil {
 			t.Error("allowPrivate=true: 10.0.0.1 must be allowed")
 		}
 	})
 
 	t.Run("public always allowed", func(t *testing.T) {
-		prev := allowPrivateTargets
-		defer func() { allowPrivateTargets = prev }()
 		for _, on := range []bool{false, true} {
-			allowPrivateTargets = on
+			hostPrivateTargets(t, on)
 			if validateScannerTarget("8.8.8.8") != nil {
 				t.Errorf("allowPrivate=%v: 8.8.8.8 must always pass", on)
 			}

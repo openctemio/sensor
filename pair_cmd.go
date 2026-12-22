@@ -52,6 +52,7 @@ func runPairCommand(args []string, stdout, stderr io.Writer, d pairDeps) int {
 	repair := fs.Bool("repair", false, "Re-pair this sensor with a new key (lost or compromised key); needs an administrator's approval")
 	caFingerprint := fs.String("ca-fingerprint", "", "SHA-256 fingerprint of the platform CA from the install snippet (or "+sensorkit.EnvCAFingerprint+" env)")
 	platformKey := fs.String("platform-key", "", "Thumbprint of the platform pairing key from the install snippet (or "+sensorkit.EnvPlatformKey+" env)")
+	join := fs.String("join", "", "Join value of the console's install command (or "+sensorkit.EnvJoin+" env): the organization to join and the platform's fingerprints")
 	fs.Usage = func() {
 		_, _ = fmt.Fprintf(fs.Output(), "Usage: %s pair [flags] [CODE]\n\n"+
 			"Pairs this sensor with the platform. It prints a code and the link to approve it on (with CODE,\n"+
@@ -73,6 +74,13 @@ func runPairCommand(args []string, stdout, stderr io.Writer, d pairDeps) int {
 	url := firstNonEmpty(*apiURL, d.getenv(sensorkit.EnvAPIURL))
 	if url == "" {
 		_, _ = fmt.Fprintln(stderr, "Error: set the platform API URL (-api-url or SENSOR_API_URL)")
+		return 2
+	}
+	platformPin := firstNonEmpty(*platformKey, d.getenv(sensorkit.EnvPlatformKey))
+	joined, err := sensorkit.ResolveJoin(firstNonEmpty(*join, d.getenv(sensorkit.EnvJoin)), sensorkit.JoinAnchors{PlatformKey: platformPin,
+		CASHA256: d.getenv(sensorkit.EnvCASHA256), CAFingerprint: firstNonEmpty(*caFingerprint, d.getenv(sensorkit.EnvCAFingerprint))})
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 2
 	}
 	if fp := firstNonEmpty(*caFingerprint, d.getenv(sensorkit.EnvCAFingerprint)); fp != "" {
@@ -102,9 +110,12 @@ func runPairCommand(args []string, stdout, stderr io.Writer, d pairDeps) int {
 		Store:          store,
 		Code:           code,
 		Host:           identity.DefaultHostFacts(binName, Version, firstNonEmpty(*name, d.getenv(sensorkit.EnvSensorName))),
-		PlatformKeyPin: firstNonEmpty(*platformKey, d.getenv(sensorkit.EnvPlatformKey)),
+		PlatformKeyPin: platformPin,
 		Out:            stdout,
 		UserAgent:      binName + "/" + Version,
+	}
+	if joined != nil {
+		o.Organization, o.PlatformKeyPin, o.JobSigningRoot = joined.Organization, joined.PlatformKey, joined.JobSigningRoot
 	}
 	current, _, err := store.Load()
 	switch {
@@ -132,6 +143,10 @@ func runPairCommand(args []string, stdout, stderr io.Writer, d pairDeps) int {
 		return 1
 	}
 
+	if err := sensorkit.TrustJoinCA(url, firstNonEmpty(*stateDir, d.getenv(sensorkit.EnvStateDir)), joined, stderr); err != nil {
+		_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
+		return 2
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	id, err := d.pair(ctx, o)

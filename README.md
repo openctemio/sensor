@@ -68,6 +68,12 @@ docker run -d --name openctem-sensor --restart unless-stopped \
 docker logs -f openctem-sensor   # the link to approve it on, its code and its fingerprint
 ```
 
+The console's **Sensors > Add sensor** shows a shorter way that does the same:
+`docker run --rm <image> install <platform URL> --join <value> | sh`. It checks
+that this host reaches the platform, then prints a script that starts the
+container above. The script runs on the host with your Docker rights; run the
+command without `| sh` to read it first.
+
 The sensor prints `Pair this sensor: open https://<platform>/activate?code=XXXX-XXXX`
 with its code and fingerprint: open the link signed in to the console, pick
 the fingerprint the sensor printed and approve. The console's **Sensors >
