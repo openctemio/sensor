@@ -2,6 +2,7 @@ package trivy
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -24,7 +25,7 @@ func fakeTrivy(t *testing.T, out []byte) (bin, passwordSeen string) {
 	}
 	passwordSeen = filepath.Join(dir, "password")
 	bin = filepath.Join(dir, "trivy")
-	script := "#!/bin/sh\nprintf '%s' \"$TRIVY_PASSWORD\" > " + passwordSeen + "\ncat " + data + "\n"
+	script := "#!/bin/sh\nprintf '%s' \"$TRIVY_PASSWORD\" > " + passwordSeen + "\ncat \"$DOCKER_CONFIG/config.json\" >> " + passwordSeen + "\ncat " + data + "\n"
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { //nolint:gosec // test script must be executable
 		t.Fatal(err)
 	}
@@ -80,25 +81,70 @@ func TestTrivyOutOfProcessParity(t *testing.T) {
 	}
 }
 
-// The registry password reaches trivy through the scanner environment, as
-// on the direct path, and is never part of the task the child receives.
-func TestTrivyRegistryPasswordNeverInTheTask(t *testing.T) {
+// SECURITY: the registry password reaches trivy only as the login of the
+// scanned image's registry: never in its environment (trivy would send it to
+// every registry), not for a scan of files, and never in the task the child
+// receives.
+func TestTrivyRegistryPasswordOnlyForTheImagesRegistry(t *testing.T) {
 	const secret = "s3cr3t-registry-password"
+	t.Setenv("TRIVY_USERNAME", "robot")
 	t.Setenv("TRIVY_PASSWORD", secret)
+	t.Setenv(toolrun.EnvRuntime, "")
 	bin, seen := fakeTrivy(t, corpus(t))
-	s := NewScanner()
-	s.Binary = bin
-	local, err := json.Marshal(trivyLocal{Scanner: s, Scan: core.ScanOptions{}})
-	if err != nil {
+	for _, c := range []struct {
+		s      *Scanner
+		target string
+		want   string
+	}{
+		{NewImageScanner(), "registry.example.com/team/app:1",
+			`{"auths":{"registry.example.com":{"auth":"` + base64.StdEncoding.EncodeToString([]byte("robot:"+secret)) + `"}}}`},
+		{NewScanner(), t.TempDir(), `{}`},
+	} {
+		c.s.Binary = bin
+		local, err := json.Marshal(trivyLocal{Scanner: c.s, Scan: core.ScanOptions{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(local), secret) {
+			t.Fatal("the task carries the registry password")
+		}
+		if _, err := c.s.Scan(context.Background(), c.target, nil); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(seen) //nolint:gosec // test-owned path
+		if err != nil || string(got) != c.want {
+			t.Fatalf("%s: trivy got %q (%v), want %s", c.s.Mode, got, err, c.want)
+		}
+	}
+}
+
+// Exit 1 is an error (a database trivy could not get, a flag it does not
+// know), never a scan that found nothing.
+func TestTrivyErrorIsNotAnEmptyResult(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "trivy")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'FATAL no database' >&2\nexit 1\n"), 0o700); err != nil { //nolint:gosec // test script must be executable
 		t.Fatal(err)
 	}
-	if strings.Contains(string(local), secret) {
-		t.Fatal("the task carries the registry password")
+	t.Setenv(toolrun.EnvRuntime, "in-process")
+	s := NewScanner()
+	s.Binary = bin
+	if res, err := s.Scan(context.Background(), t.TempDir(), nil); err == nil {
+		t.Fatalf("accepted: %+v", res)
 	}
-	scanWith(t, "", bin, t.TempDir())
-	got, err := os.ReadFile(seen) //nolint:gosec // test-owned path
-	if err != nil || string(got) != secret {
-		t.Fatalf("trivy did not get the registry password (%q, %v)", got, err)
+}
+
+// trivy config refuses the flags about packages.
+func TestTrivyConfigArgs(t *testing.T) {
+	s := NewConfigScanner()
+	s.SkipDBUpdate, s.OfflineScan, s.IgnoreUnfixed, s.ParallelSet, s.IncludeDevDeps, s.PkgTypes = true, true, true, true, true, []string{"os"}
+	got := strings.Join(s.buildArgs("/src", nil), " ")
+	for _, bad := range []string{"--scanners", "--skip-db-update", "--offline-scan", "--ignore-unfixed", "--parallel", "--include-dev-deps", "--pkg-types"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("%s in %s", bad, got)
+		}
+	}
+	if !strings.Contains(got, "--skip-check-update") {
+		t.Errorf("the checks bundle would be downloaded: %s", got)
 	}
 }
 

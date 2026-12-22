@@ -36,6 +36,11 @@ for a in "$@"; do
   esac
   prev="$a"
 done
+case "$out" in
+  */check.json) # the self-check of a betterleaks scan: its secret is found
+    printf '%s' '[{"RuleID":"github-pat","File":"sub/app.yaml"}]' > "$out"
+    exit 0;;
+esac
 echo "$out" >> "$log"
 printf '%s' '` + strings.ReplaceAll(content, "'", `'\''`) + `' > "$out" || exit 3
 exit 0

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/openctemio/sdk-go/pkg/core"
+	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
 	"github.com/openctemio/sensor/internal/toolrun"
 )
 
@@ -15,11 +16,16 @@ func TestWithSettings_History(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := sc.buildArgs("/src", "/out.json", nil); got[0] != "git" || got[1] != "/src" {
-		t.Fatalf("args = %q", got)
-	}
-	if got := NewScanner().buildArgs("/src", "/out.json", nil); got[0] != "dir" {
-		t.Fatalf("default args = %q", got)
+	for want, s := range map[string]*Scanner{"git": sc, "dir": NewScanner()} {
+		ctx, sp, cleanup, err := isolate.New(t.Context(), "betterleaks")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		src, err := s.source(ctx, sp, t.TempDir())
+		if err != nil || src.args[0] != want {
+			t.Fatalf("args = %+v (%v), want %s", src, err, want)
+		}
 	}
 }
 

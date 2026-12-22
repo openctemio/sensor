@@ -14,6 +14,7 @@ package importparse
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -22,7 +23,9 @@ import (
 	"github.com/openctemio/ctis/v2/importer"
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/ctis"
+
 	"github.com/openctemio/sensor/internal/assetctx"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 )
 
 // Parser is a core.Parser over one ctis/importer format.
@@ -71,6 +74,9 @@ func (p *Parser) SupportedFormats() []string { return []string{string(p.format)}
 // CanParse reports whether data starts like the parser's format. gitleaks
 // output is accepted where betterleaks is (the same report shape).
 func (p *Parser) CanParse(data []byte) bool {
+	if p.format == importer.FormatBetterleaks && emptyList(data) {
+		return true
+	}
 	f, ok := importer.Detect(data)
 	if !ok {
 		return false
@@ -79,6 +85,14 @@ func (p *Parser) CanParse(data []byte) bool {
 		return true
 	}
 	return f == p.format
+}
+
+// emptyList reports whether data is "[]", what betterleaks writes when it
+// found nothing: no format can be told from it, so without this a clean scan
+// failed as unreadable.
+func emptyList(data []byte) bool {
+	var list []json.RawMessage
+	return json.Unmarshal(data, &list) == nil && list != nil && len(list) == 0
 }
 
 // Parse converts the scanner's output to CTIS.
@@ -120,6 +134,16 @@ func (p *Parser) Parse(ctx context.Context, data []byte, opts *core.ParseOptions
 	}
 	if p.format == importer.FormatNuclei {
 		nucleiPostProcess(r, data)
+	}
+	if opts != nil {
+		// The tree's own scanner files had no effect on this scan: say so.
+		if files := unusedconfig.For(opts.BasePath, data); len(files) > 0 {
+			fmt.Printf("[%s] %s\n", p.name, unusedconfig.Sentence(files))
+			if r.Metadata.Properties == nil {
+				r.Metadata.Properties = ctis.Properties{}
+			}
+			r.Metadata.Properties[unusedconfig.Property] = files
+		}
 	}
 	if !haveAsset && hasFallbackAsset(r) {
 		return nil, assetctx.NoRepository(p.name, len(r.Findings))

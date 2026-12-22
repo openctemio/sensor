@@ -842,6 +842,37 @@ issues expiring keys only when its `SENSOR_KEY_TTL` is set; with no TTL a
 renewal (once, on the first start with renewal on) yields a key that never
 expires and nothing else happens.
 
+### What a scanned repository cannot decide
+
+A scanned directory belongs to whoever can write to the repository, so it does
+not configure its own scan. trivy, betterleaks and CodeQL start in an empty
+private directory and get no configuration, ignore or secret-rule file of the
+scanned directory. semgrep and opengrep get their rules from the platform and
+the sensor and report results under inline ignore comments and
+`.semgrepignore`. When the directory contains such a file, the sensor's log
+and the report (`metadata.properties.unused_config`) name it. To suppress a
+result, use a suppression rule or a decision on the finding in OpenCTEM, or
+import a VEX document for a vulnerability.
+
+The registry login for trivy (`TRIVY_USERNAME` with `TRIVY_PASSWORD`,
+`TRIVY_REGISTRY_TOKEN`, or the sensor's docker login) is used only for the
+registry of the scanned image and for the registries named in
+`TRIVY_DB_REPOSITORY`, `TRIVY_JAVA_DB_REPOSITORY` and
+`TRIVY_CHECKS_BUNDLE_REPOSITORY`. trivy never gets `TRIVY_TOKEN`,
+`TRIVY_SERVER`, `TRIVY_CONFIG` or `TRIVY_OUTPUT`; the log names the `TRIVY_*`
+variables it does not get.
+
+A scan of files runs trivy without the home directory of the sensor's user, so
+no Maven, git or Terraform login of that user is used for a host that a file
+in the repository names. Its local Maven repository is still read. If your
+projects have parents in a private Maven repository, name a `settings.xml` in
+`SENSOR_MAVEN_SETTINGS`. trivy sends its login to every repository that a
+scanned `pom.xml` gives the same id, whatever its address is, so use a
+read-only login and scan only repositories you trust.
+
+One thing in the files still counts: trivy honours an inline
+`trivy:ignore` comment in a configuration file, and no option turns that off.
+
 ### Tool sandbox
 
 Every scanner run by the daemon is confined before it starts (sdk-go

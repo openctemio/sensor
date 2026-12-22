@@ -8,12 +8,16 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/openctemio/sdk-go/pkg/core"
+
+	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
 	"github.com/openctemio/sensor/internal/scanners/internal/report"
 	"github.com/openctemio/sensor/internal/toolrun"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 )
 
 const (
@@ -121,6 +125,14 @@ func (s *Scanner) GenericScan(ctx context.Context, target string, opts *core.Sca
 	if err != nil {
 		return nil, err
 	}
+	if sc.ConfigFile != "" && !filepath.IsAbs(sc.ConfigFile) {
+		// The operator's path, relative to the sensor, not to the tree.
+		c := *sc
+		if c.ConfigFile, err = filepath.Abs(sc.ConfigFile); err != nil {
+			return nil, err
+		}
+		sc = &c
+	}
 	if toolrun.OutOfProcess() {
 		return sc.outOfProcess(ctx, target, opts)
 	}
@@ -187,6 +199,7 @@ func (s *Scanner) genericScanDirect(ctx context.Context, target string, opts *co
 		}
 	}
 
+	unusedconfig.Note(absTarget, outputData, unusedconfig.Find(core.ScannerBetterleaks, absTarget, s.ConfigFile, os.Getenv("BETTERLEAKS_CONFIG"), os.Getenv("GITLEAKS_CONFIG")))
 	result := &core.ScanResult{
 		ScannerName:    s.Name(),
 		ScannerVersion: s.version,
@@ -248,7 +261,21 @@ func (s *Scanner) run(ctx context.Context, target string, opts *core.SecretScanO
 	}
 	defer cleanupReport()
 
-	args := s.buildArgs(absTarget, outputFile, opts)
+	ctx, sp, cleanupSpace, err := isolate.New(ctx, core.ScannerBetterleaks)
+	if err != nil {
+		return "", nil, 0, "", err
+	}
+	defer cleanupSpace()
+	src, err := s.source(ctx, sp, absTarget)
+	if err != nil {
+		return "", nil, 0, "", err
+	}
+	if src.checked {
+		if err := s.selfCheck(ctx, sp); err != nil {
+			return "", nil, 0, "", err
+		}
+	}
+	args := s.buildArgs(src.args, outputFile, sp.IgnoreDir, opts)
 
 	if s.Verbose {
 		fmt.Printf("[betterleaks] Scanning %s\n", absTarget)
@@ -263,19 +290,20 @@ func (s *Scanner) run(ctx context.Context, target string, opts *core.SecretScanO
 	execResult, err := core.ExecuteScanner(ctx, &core.ExecConfig{
 		Binary:  s.binary(),
 		Args:    args,
-		WorkDir: absTarget,
+		WorkDir: sp.Cwd,
+		Env:     src.environ(),
 		Timeout: timeout,
 		Verbose: s.Verbose,
 		// The tool sandbox lets it write only its report's directory.
-		WritePaths: []string{filepath.Dir(outputFile)},
+		WritePaths: []string{filepath.Dir(outputFile), sp.Dir},
 	})
 	if err != nil {
 		return "", nil, 0, "", fmt.Errorf("failed to execute betterleaks: %w", err)
 	}
 
-	// Exit codes: 0 = no leaks (or leaks with --exit-code 0), 1 = leaks
-	// found, anything else is an error.
-	if execResult.ExitCode != 0 && execResult.ExitCode != 1 {
+	// With --exit-code 0 betterleaks exits 0 also when it found something: 1
+	// is an error, such as a part of the history it could not read.
+	if execResult.ExitCode != 0 {
 		return "", nil, 0, "", fmt.Errorf("betterleaks exited with code %d: %s", execResult.ExitCode, string(execResult.Stderr))
 	}
 
@@ -285,7 +313,7 @@ func (s *Scanner) run(ctx context.Context, target string, opts *core.SecretScanO
 	}
 	_ = os.Remove(outputFile)
 
-	return absTarget, outputData, execResult.ExitCode, string(execResult.Stderr), nil
+	return absTarget, src.restore(outputData, absTarget), execResult.ExitCode, string(execResult.Stderr), nil
 }
 
 func (s *Scanner) binary() string {
@@ -301,21 +329,10 @@ func (s *Scanner) binary() string {
 // passed --exclude-path and --no-git, which neither tool's `dir` command
 // knows, so any scan with exclusions failed outright; exclusions are now
 // applied to the report (filterExcluded).
-func (s *Scanner) buildArgs(target, outputFile string, opts *core.SecretScanOptions) []string {
-	// dir scans the current tree; git scans the commit history (a scan's
-	// history setting), which needs the .git directory in the target.
-	mode := "dir"
-	if s.History {
-		mode = "git"
-	}
-	args := []string{
-		mode,
-		target, // Target directory
-		"--report-format", "json",
-		"--report-path", outputFile,
-		"--exit-code", "0", // Don't fail on findings
-		"--no-banner",
-	}
+//
+// scanned are the mode and what it scans (Scanner.source).
+func (s *Scanner) buildArgs(scanned []string, outputFile, ignoreDir string, opts *core.SecretScanOptions) []string {
+	args := append(slices.Clone(scanned), commonArgs(outputFile, ignoreDir)...)
 
 	// Add config file if specified
 	configFile := s.ConfigFile
@@ -326,16 +343,27 @@ func (s *Scanner) buildArgs(target, outputFile string, opts *core.SecretScanOpti
 		args = append(args, "--config", configFile)
 	}
 
-	// Report findings marked with inline betterleaks:allow / gitleaks:allow
-	// comments too: suppression is decided by the platform, not the repo.
-	args = append(args, "--ignore-gitleaks-allow")
-
 	// Never --verbose: it prints every finding with its raw secret to stdout,
 	// which a verbose sensor copies into its log. (--redact is no fix: it
 	// also rewrites the report's Secret, which changes masked values and
 	// fingerprints.) The scanner's own Verbose output stays.
 
 	return args
+}
+
+// commonArgs are the options of every run.
+func commonArgs(outputFile, ignoreDir string) []string {
+	return []string{
+		"--report-format", "json",
+		"--report-path", outputFile,
+		"--exit-code", "0", // Don't fail on findings
+		"--no-banner",
+		// Report findings marked with inline betterleaks:allow / gitleaks:allow
+		// comments and listed in an ignore file too: suppression is decided by
+		// the platform, not the repo.
+		"--ignore-gitleaks-allow",
+		"--gitleaks-ignore-path", ignoreDir,
+	}
 }
 
 // filterExcluded drops findings whose path (relative to root) matches one of

@@ -138,6 +138,9 @@ func TestSensorSettings_DeclareEveryNameRead(t *testing.T) {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
+		if path == filepath.Join("internal", "scanners", "internal", "isolate", "isolate.go") {
+			return nil // trivy's own variables the sensor hands on to it
+		}
 		src, err := os.ReadFile(path)
 		if err != nil {
 			return err
