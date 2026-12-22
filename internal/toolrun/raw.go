@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/toolhost"
@@ -38,6 +39,8 @@ type rawResult struct {
 	ScannerVersion string `json:"scanner_version,omitempty"`
 	ExitCode       int    `json:"exit_code"`
 	Stderr         string `json:"stderr,omitempty"`
+	// UnusedConfig: internal/unusedconfig.
+	UnusedConfig []string `json:"unused_config,omitempty"`
 }
 
 // EmitRaw is the child side: it writes res's output and outcome as the
@@ -61,7 +64,11 @@ func EmitRaw(ctx tool.Context, task tool.Task, res *core.ScanResult) error {
 	if len(stderr) > MaxRawStderr {
 		stderr = stderr[len(stderr)-MaxRawStderr:]
 	}
-	b, err := json.Marshal(rawResult{ScannerVersion: res.ScannerVersion, ExitCode: res.ExitCode, Stderr: stderr})
+	rr := rawResult{ScannerVersion: res.ScannerVersion, ExitCode: res.ExitCode, Stderr: stderr}
+	if len(task.Targets) == 1 {
+		rr.UnusedConfig = unusedconfig.For(task.Targets[0].Value, res.RawOutput)
+	}
+	b, err := json.Marshal(rr)
 	if err != nil {
 		return err
 	}
@@ -118,6 +125,9 @@ func RunRaw(ctx context.Context, t tool.Tool, targets []string, local any, o too
 	var rr rawResult
 	if err := json.Unmarshal(meta, &rr); err != nil {
 		return nil, out, fmt.Errorf("%s: unreadable scan result: %w", name, err)
+	}
+	if len(targets) == 1 {
+		unusedconfig.Note(targets[0], data, unusedconfig.Valid(name, rr.UnusedConfig))
 	}
 	return &core.ScanResult{
 		ScannerName:    name,

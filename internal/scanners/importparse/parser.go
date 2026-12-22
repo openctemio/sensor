@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 	"path/filepath"
 	"strings"
 
@@ -120,6 +121,16 @@ func (p *Parser) Parse(ctx context.Context, data []byte, opts *core.ParseOptions
 	}
 	if p.format == importer.FormatNuclei {
 		nucleiPostProcess(r, data)
+	}
+	if opts != nil {
+		// The tree's own scanner files had no effect on this scan: say so.
+		if files := unusedconfig.For(opts.BasePath, data); len(files) > 0 {
+			fmt.Printf("[%s] %s\n", p.name, unusedconfig.Sentence(files))
+			if r.Metadata.Properties == nil {
+				r.Metadata.Properties = ctis.Properties{}
+			}
+			r.Metadata.Properties[unusedconfig.Property] = files
+		}
 	}
 	if !haveAsset && hasFallbackAsset(r) {
 		return nil, assetctx.NoRepository(p.name, len(r.Findings))

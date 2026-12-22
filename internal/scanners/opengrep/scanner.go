@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/openctemio/sdk-go/pkg/core"
 
+	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
 	"github.com/openctemio/sensor/internal/scanners/internal/report"
 	"github.com/openctemio/sensor/internal/scanners/internal/tenantrules"
 	"github.com/openctemio/sensor/internal/toolrun"
@@ -165,12 +167,10 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 		fmt.Printf("[opengrep] Command: %s %s\n", s.binary(), strings.Join(args, " "))
 	}
 
-	env := map[string]string{
-		// opengrep keeps its log and settings in $XDG_CONFIG_HOME/.opengrep:
-		// the report's private directory, the only place the sandbox lets
-		// it write.
-		"XDG_CONFIG_HOME": filepath.Dir(outputFile),
-	}
+	env := isolate.TreeEnv("opengrep")
+	// opengrep keeps its log and settings in $XDG_CONFIG_HOME/.opengrep: the
+	// report's private directory, the only place the sandbox lets it write.
+	env["XDG_CONFIG_HOME"] = filepath.Dir(outputFile)
 	if opts != nil {
 		for k, v := range opts.Env {
 			env[k] = v
@@ -202,6 +202,8 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 		return nil, fmt.Errorf("failed to read opengrep output: %w", err)
 	}
 	_ = os.Remove(outputFile)
+	outputData = tenant.RestoreReport(outputData)
+	unusedconfig.Note(absTarget, outputData, unusedconfig.Find("opengrep", absTarget))
 	return &core.ScanResult{
 		ScannerName:    s.Name(),
 		ScannerVersion: s.version,
@@ -209,7 +211,7 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 		FinishedAt:     time.Now().Unix(),
 		DurationMs:     time.Since(start).Milliseconds(),
 		ExitCode:       execResult.ExitCode,
-		RawOutput:      tenant.RestoreReport(outputData),
+		RawOutput:      outputData,
 		Stderr:         string(execResult.Stderr),
 	}, nil
 }

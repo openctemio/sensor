@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
+	"github.com/openctemio/sensor/internal/scanners/internal/report"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,10 +207,39 @@ func (s *Scanner) Scan(ctx context.Context, target string, opts *core.ScanOption
 		return nil, err
 	}
 	sc = sc.forCapability(opts)
+	if sc, err = sc.withAbsolutePaths(); err != nil {
+		return nil, err
+	}
 	if toolrun.OutOfProcess() {
 		return sc.outOfProcess(ctx, target, opts)
 	}
 	return sc.scanDirect(ctx, target, opts)
+}
+
+// withAbsolutePaths resolves the operator's paths from the sensor's working
+// directory: trivy starts in a directory of the run.
+func (s *Scanner) withAbsolutePaths() (*Scanner, error) {
+	c := *s
+	for _, p := range []*string{&c.CacheDir, &c.IgnorePolicy} {
+		if *p == "" || filepath.IsAbs(*p) {
+			continue
+		}
+		abs, err := filepath.Abs(*p)
+		if err != nil {
+			return nil, err
+		}
+		*p = abs
+	}
+	return &c, nil
+}
+
+// isolatedArgs come before the subcommand's own arguments.
+func isolatedArgs(mode ScanMode, sp *isolate.Space) []string {
+	args := []string{string(mode), "--config", sp.Config, "--ignorefile", sp.Ignore}
+	if mode != ScanModeConfig {
+		args = append(args, "--secret-config", sp.Config)
+	}
+	return args
 }
 
 // scanDirect is the direct path: trivy runs as this process's child.
@@ -224,8 +256,42 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 		}
 	}
 
+	// trivy starts in an empty directory of this run with our own empty
+	// configuration: the scanned tree never configures it (isolate).
+	ctx, sp, cleanup, err := isolate.New(ctx, "trivy")
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	write := []string{sp.Dir}
+	outputFile := ""
+	if s.OutputFile != "" {
+		var cleanupReport func()
+		if ctx, outputFile, cleanupReport, err = report.Path(ctx, s.OutputFile, "trivy.json", "trivy"); err != nil {
+			return nil, err
+		}
+		defer cleanupReport()
+		write = append(write, filepath.Dir(outputFile))
+	}
+	if s.CacheDir != "" {
+		write = append(write, s.CacheDir)
+	}
+	image := ""
+	var unused []string
+	if s.Mode == ScanModeImage {
+		image = target
+	} else {
+		unused = unusedconfig.Find("trivy", absTarget)
+	}
+	env, err := sp.TrivyEnv(os.Environ(), image)
+	if err != nil {
+		return nil, err
+	}
+
 	// Build trivy arguments
-	args := s.buildArgs(absTarget, opts)
+	c := *s
+	c.OutputFile = outputFile
+	args := append(isolatedArgs(s.Mode, sp), c.buildArgs(absTarget, opts)[1:]...)
 
 	if s.Verbose {
 		fmt.Printf("[trivy] Mode: %s\n", s.Mode)
@@ -244,44 +310,43 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 		timeout = DefaultTimeout
 	}
 
-	workDir := ""
-	if s.Mode == ScanModeFS || s.Mode == ScanModeConfig {
-		workDir = absTarget
-	}
-
 	execResult, err := core.ExecuteScanner(ctx, &core.ExecConfig{
 		Binary:  binary,
 		Args:    args,
-		WorkDir: workDir,
+		WorkDir: sp.Cwd,
 		Timeout: timeout,
+		Env:     env,
 		Verbose: s.Verbose,
+		// The tool sandbox: the run's directory, the report, the cache.
+		WritePaths: write,
 	})
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute trivy: %w", err)
 	}
 
-	// Trivy exit codes:
-	// 0 = success, no vulnerabilities found (or exitCode set to 0)
-	// 1 = vulnerabilities found (when exit-code is set)
-	// other = error
-	if execResult.ExitCode != 0 && execResult.ExitCode != s.TrivyExitCode && execResult.ExitCode != 1 {
+	// Trivy exits 0 when it finished and with TrivyExitCode (--exit-code) when
+	// it found something. Anything else, 1 included, is an error: a database
+	// it could not get, a flag it does not know. Its output is then empty and
+	// must not read as "nothing found".
+	if execResult.ExitCode != 0 && execResult.ExitCode != s.TrivyExitCode {
 		return nil, fmt.Errorf("trivy exited with code %d: %s", execResult.ExitCode, string(execResult.Stderr))
 	}
 
 	// Get output (from file or stdout)
 	var outputData []byte
-	if s.OutputFile != "" {
-		outputData, err = os.ReadFile(s.OutputFile)
+	if outputFile != "" {
+		outputData, err = os.ReadFile(outputFile) //nolint:gosec // the scanner's own report path
 		if err != nil {
 			return nil, fmt.Errorf("failed to read trivy output: %w", err)
 		}
 		// Clean up output file
-		_ = os.Remove(s.OutputFile)
+		_ = os.Remove(outputFile)
 	} else {
 		outputData = execResult.Stdout
 	}
 
+	unusedconfig.Note(absTarget, outputData, unused)
 	result := &core.ScanResult{
 		ScannerName:    s.Name(),
 		ScannerVersion: s.version,
@@ -353,6 +418,9 @@ func (s *Scanner) ScanSCA(ctx context.Context, target string, opts *core.ScaScan
 
 // buildArgs builds the trivy command arguments.
 func (s *Scanner) buildArgs(target string, opts *core.ScanOptions) []string {
+	// trivy config only checks configuration files: it knows none of the
+	// flags about packages and refuses to run with one.
+	packages := s.Mode != ScanModeConfig
 	args := []string{
 		string(s.Mode),
 	}
@@ -366,7 +434,7 @@ func (s *Scanner) buildArgs(target string, opts *core.ScanOptions) []string {
 	}
 
 	// Scanners
-	if len(s.Scanners) > 0 {
+	if len(s.Scanners) > 0 && packages {
 		args = append(args, "--scanners", strings.Join(s.Scanners, ","))
 	}
 
@@ -376,17 +444,17 @@ func (s *Scanner) buildArgs(target string, opts *core.ScanOptions) []string {
 	}
 
 	// Ignore unfixed
-	if s.IgnoreUnfixed {
+	if s.IgnoreUnfixed && packages {
 		args = append(args, "--ignore-unfixed")
 	}
 
 	// Skip DB update
-	if s.SkipDBUpdate {
+	if s.SkipDBUpdate && packages {
 		args = append(args, "--skip-db-update")
 	}
 
 	// Offline mode
-	if s.OfflineScan {
+	if s.OfflineScan && packages {
 		args = append(args, "--offline-scan")
 	}
 
@@ -406,20 +474,20 @@ func (s *Scanner) buildArgs(target string, opts *core.ScanOptions) []string {
 	if s.SkipDBUpdate {
 		args = append(args, "--skip-check-update")
 	}
-	if s.ParallelSet {
+	if s.ParallelSet && packages {
 		args = append(args, "--parallel", fmt.Sprintf("%d", s.Parallel))
 	}
 
 	// Exit code
 	args = append(args, "--exit-code", fmt.Sprintf("%d", s.TrivyExitCode))
 
-	if s.ListAllPkgs {
+	if s.ListAllPkgs && packages {
 		args = append(args, "--list-all-pkgs")
 	}
-	if s.IncludeDevDeps {
+	if s.IncludeDevDeps && packages && s.Mode != ScanModeImage {
 		args = append(args, "--include-dev-deps")
 	}
-	if len(s.PkgTypes) > 0 {
+	if len(s.PkgTypes) > 0 && packages {
 		args = append(args, "--pkg-types", strings.Join(s.PkgTypes, ","))
 	}
 	if len(s.MisconfigScanners) > 0 {

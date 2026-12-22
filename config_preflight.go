@@ -306,6 +306,7 @@ func sensorSettings() *settingsreg.Registry {
 		s("TRIVY_CACHE_DIR", settingsreg.Path, "tools", "trivy cache directory (needs a writable path on a read-only root filesystem)."),
 		s("TRIVY_USERNAME", settingsreg.String, "tools", "Private registry user for trivy image scans."),
 		secret("TRIVY_PASSWORD", "tools", "Private registry password for trivy image scans."),
+		secret("TRIVY_REGISTRY_TOKEN", "tools", "Private registry token for trivy image scans."),
 	)
 	return r
 }

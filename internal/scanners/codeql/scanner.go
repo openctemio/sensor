@@ -2,7 +2,10 @@ package codeql
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 	"os"
 	"path/filepath"
 	"strings"
@@ -183,8 +186,9 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 	dbPath := s.DatabasePath
 	if dbPath == "" {
 		if s.SkipDBCreation {
-			// Analyze the database a previous run left in the tree.
-			dbPath = filepath.Join(absTarget, ".codeql-db")
+			// Never a database from the scanned tree: its author could have
+			// committed an empty one.
+			return nil, errors.New("codeql: skipping the database creation needs the database path (it is never taken from the scanned directory)")
 		} else {
 			// A database built for this run goes outside the scanned
 			// tree (it may be read-only) and is removed afterwards. It
@@ -209,6 +213,14 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 	}
 	defer cleanupReport()
 
+	// CodeQL looks for workspaces and packs in the directory it starts in: an
+	// empty one of this run, never the scanned tree (isolate).
+	ctx, sp, cleanupSpace, err := isolate.New(ctx, "codeql")
+	if err != nil {
+		return nil, err
+	}
+	defer cleanupSpace()
+
 	binary := s.Binary
 	if binary == "" {
 		binary = DefaultBinary
@@ -221,7 +233,7 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 
 	// Step 1: Create CodeQL database (if needed)
 	if !s.SkipDBCreation {
-		if err := s.createDatabase(ctx, binary, absTarget, dbPath, timeout); err != nil {
+		if err := s.createDatabase(ctx, binary, absTarget, dbPath, sp.Cwd, timeout); err != nil {
 			return nil, fmt.Errorf("failed to create CodeQL database: %w", err)
 		}
 	}
@@ -238,7 +250,8 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 	execResult, err := core.ExecuteScanner(ctx, &core.ExecConfig{
 		Binary:  binary,
 		Args:    args,
-		WorkDir: absTarget,
+		WorkDir: sp.Cwd,
+		Env:     isolate.Env("codeql"),
 		Timeout: timeout,
 		Verbose: s.Verbose,
 		// The tool sandbox: the database (results cache) and the report.
@@ -263,6 +276,7 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 		return nil, fmt.Errorf("failed to read CodeQL output: %w", err)
 	}
 
+	unusedconfig.Note(absTarget, outputData, unusedconfig.Find("codeql", absTarget))
 	result := &core.ScanResult{
 		ScannerName:    s.Name(),
 		ScannerVersion: s.version,
@@ -282,7 +296,7 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 }
 
 // createDatabase creates a CodeQL database for the target.
-func (s *Scanner) createDatabase(ctx context.Context, binary, sourceRoot, dbPath string, timeout time.Duration) error {
+func (s *Scanner) createDatabase(ctx context.Context, binary, sourceRoot, dbPath, cwd string, timeout time.Duration) error {
 	if s.Verbose {
 		fmt.Printf("[codeql] Creating database for %s (%s)\n", sourceRoot, s.Language)
 	}
@@ -317,7 +331,8 @@ func (s *Scanner) createDatabase(ctx context.Context, binary, sourceRoot, dbPath
 	execResult, err := core.ExecuteScanner(ctx, &core.ExecConfig{
 		Binary:  binary,
 		Args:    args,
-		WorkDir: sourceRoot,
+		WorkDir: cwd,
+		Env:     isolate.Env("codeql"),
 		Timeout: timeout,
 		Verbose: s.Verbose,
 		// The tool sandbox: the database it creates (its parent, as the
