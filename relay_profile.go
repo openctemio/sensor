@@ -60,6 +60,9 @@ func serveRelayOnly(kit relayKit) error {
 	if strings.TrimSpace(os.Getenv(sensorkit.EnvCTLookup)) == "1" {
 		return errRelayCT
 	}
+	if strings.TrimSpace(os.Getenv(sensorkit.EnvDNSPosture)) == "1" {
+		return errRelayDNS
+	}
 	on, err := kit.ServeFeedRelay()
 	if err != nil {
 		return err

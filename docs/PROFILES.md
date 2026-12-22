@@ -21,6 +21,12 @@ records than the cap, a record over 2 MiB, or a Cert Spotter list longer than it
 per organization and domain until the cache expires), and an empty crt.sh answer is `unavailable`. A 429 or
 Retry-After cools a source down for at most 15 minutes.
 
+The same profiles carry the DNS posture lookup (`dnsposture`, capability `check.dns_posture@1`, tier T0), served only by a
+shared sensor with a pinned job-signing key (`SENSOR_DNS_POSTURE`). The platform asks it about an organization's
+registered domain and names under it. It asks the resolver in `SENSOR_DNS_RESOLVER` and, for a delegation that fails, the
+zone's public name servers on port 53 (UDP and TCP), never one with a private or reserved address. It sends no packet to
+the domain's hosts, reports raw answers, and ends a job after 80 seconds.
+
 The per-tool images (`-semgrep`, `-opengrep`, `-trivy`, `-betterleaks`, `-nuclei`) stay for one-shot and CI use.
 
 Every profile image (relay included) is multi-arch (linux/amd64, linux/arm64), carries an SBOM and a build provenance attestation, and
@@ -71,7 +77,8 @@ What the image does and does not do:
   capabilities, the tool it names, and the shared isolation profile for every shared job), so it never offers a scan
   to a relay sensor; the sensor also accepts no command but the health check, in case one were offered;
 - it serves no CT lookup (`lookup.ct@1`): CT monitoring stays with a standard shared sensor, and
-  `SENSOR_CT_LOOKUP=1` on a relay sensor refuses to start. A relay contacts the feed origins only;
+  `SENSOR_CT_LOOKUP=1` on a relay sensor refuses to start. It serves no DNS posture lookup either
+  (`SENSOR_DNS_POSTURE=1` is refused). A relay contacts the feed origins only;
 - shared mode still requires its sandbox, network confinement and a local policy, so run it like any shared sensor
   (the sensor's seccomp profile, no capabilities, `no-new-privileges`), with less memory and CPU: about 256 MiB and
   half a CPU are enough.
@@ -85,7 +92,7 @@ host, `release-assets.githubusercontent.com` and `objects.githubusercontent.com`
 
 The release smoke test proves the profile on every build: the sensor binary is the only executable file in the image,
 `tools manifests` is empty, the daemon refuses to start as an organization's sensor because the relay is required, and
-`SENSOR_CT_LOOKUP=1` is refused.
+`SENSOR_CT_LOOKUP=1` and `SENSOR_DNS_POSTURE=1` are refused.
 
 ## The browser profile
 
