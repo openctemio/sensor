@@ -40,8 +40,8 @@ func TestLocalPolicyHeadersExample(t *testing.T) {
 // and none declares features.http_query, so a job's query parameter is
 // reported "not applied" for them, never silently sent without effect.
 func TestBuiltinHTTPToolsCarryHeadersAndReportQueryNotApplied(t *testing.T) {
-	id := &tool.Identity{UserAgent: "dc1-scan", Headers: map[string]string{"X-Netops": "dc1", "ATTT": "is-here"}}
-	want := []string{"User-Agent: dc1-scan", "ATTT: is-here", "X-Netops: dc1"}
+	id := &tool.Identity{UserAgent: "dc1-scan", Headers: map[string]string{"X-Netops": "dc1", "X-Scan-Team": "is-here"}}
+	want := []string{"User-Agent: dc1-scan", "X-Netops: dc1", "X-Scan-Team: is-here"}
 	for _, name := range []string{"nuclei", "httpx", "katana"} {
 		var found bool
 		for _, tl := range toolrun.Registered() {
