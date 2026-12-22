@@ -54,6 +54,7 @@ func TestRelayProfileReportsNoScanCapabilities(t *testing.T) {
 	imageprofile.Name = imageprofile.NameRelay
 	t.Setenv(sensorkit.EnvFeedRelay, "")
 	t.Setenv(sensorkit.EnvCTLookup, "")
+	t.Setenv(sensorkit.EnvDNSPosture, "")
 
 	k := newFakeRelayKit(true)
 	// What the relay daemon would detect and add: nothing.
@@ -98,17 +99,19 @@ func TestRelayProfileRegistersNothing(t *testing.T) {
 }
 
 // The relay image fails loudly instead of idling: the relay turned off, a
-// CT lookup required, or a sensor that cannot relay (an organization's
+// CT or DNS posture lookup required, or a sensor that cannot relay (an organization's
 // sensor, no pinned job-signing key) stop it with a usage error.
 func TestRelayProfileRefusals(t *testing.T) {
 	cases := []struct {
-		name, relay, ct string
-		canRelay        bool
-		want            error
-		served          bool
+		name, relay, ct, dns string
+		canRelay             bool
+		want                 error
+		served               bool
 	}{
 		{name: "relay off", relay: "0", want: errRelayOff},
 		{name: "CT lookup required", ct: "1", want: errRelayCT},
+		{name: "DNS posture required", dns: "1", want: errRelayDNS},
+		{name: "DNS posture off", dns: "0", canRelay: true, served: true},
 		{name: "cannot relay", canRelay: false, served: true},
 		{name: "auto", relay: "auto", canRelay: true, served: true},
 		{name: "required", relay: "1", canRelay: true, served: true},
@@ -118,6 +121,7 @@ func TestRelayProfileRefusals(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv(sensorkit.EnvFeedRelay, c.relay)
 			t.Setenv(sensorkit.EnvCTLookup, c.ct)
+			t.Setenv(sensorkit.EnvDNSPosture, c.dns)
 			k := newFakeRelayKit(c.canRelay)
 			err := serveRelayOnly(k)
 			switch {
