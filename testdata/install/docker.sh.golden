@@ -45,16 +45,22 @@ start() { # start [docker run flag...]: the sensor, locked down
     "$image" >/dev/null 2>"$tmp/error"
 }
 
+plain() { # one log line without control or text direction characters
+  printf '%s\n' "$1" | LC_ALL=C tr -d '\001-\011\013-\037\177' |
+    LC_ALL=C sed -e "s/$(printf '\302[\200-\237]')//g" -e "s/$(printf '\342\200[\216\217\252-\256]')//g" \
+      -e "s/$(printf '\342\201[\246-\251]')//g" -e "s/$(printf '\330\234')//g"
+}
+
 show() { # show SINCE: what the sensor says about its pairing; 0 once it is paired
   on=0
   docker logs -f --since "$1" "$name" 2>&1 | {
     while IFS= read -r line; do
       case "$line" in
-        'Paired:'* | 'Enrolled:'*) say "$line"; exit 0 ;;
+        'Paired:'* | 'Enrolled:'*) plain "$line"; exit 0 ;;
         *'Identity: key-bound sensor'*) say 'This sensor is already paired and runs again.'; exit 0 ;;
         'This sensor has no identity yet'* | 'Resuming the pairing request'* | 'Error'* | 'Pairing '* | 'Warning'* | 'WARNING'*) on=1 ;;
       esac
-      [ "$on" = 0 ] || say "$line"
+      [ "$on" = 0 ] || plain "$line"
     done
     exit 1
   }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/openctemio/sdk-go/pkg/sensorproto/pairing"
 )
@@ -341,6 +342,22 @@ func TestInstallScript_FollowsARestart(t *testing.T) {
 	h = newHost(t, "Error: something\n")
 	if code, out := h.sh(installScriptFor(t)); code == 0 || !strings.Contains(out, "Error: something") || !strings.Contains(out, "stops before it is paired") {
 		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
+// The sensor's log may carry text the platform sent. It reaches the person's
+// terminal without control or direction characters, so it cannot rewrite the
+// code and fingerprint above it; other text stays as it is.
+func TestInstallScript_LogTextCannotSteerTheTerminal(t *testing.T) {
+	h := newHost(t, "Pairing failed: \x1b[2J\x1b]0;x\x07caf\u00e9 \u009b31m\u202e\u2066gone\x7f\r\t\\033 %s\n  Fingerprint: 435 \u00b7 fiddle\nPaired: sensor \"a\x1b[8m\"\n")
+	code, out := h.sh(installScriptFor(t))
+	if code != 0 || strings.ContainsFunc(out, func(r rune) bool { return r != '\n' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) }) {
+		t.Errorf("exit %d\n%q", code, out)
+	}
+	for _, kept := range []string{"Pairing failed: [2J]0;xcaf\u00e9 31mgone\\033 %s\n", "  Fingerprint: 435 \u00b7 fiddle\n", "Paired: sensor \"a[8m\"\n"} {
+		if !strings.Contains(out, kept) {
+			t.Errorf("%q is not in %q", kept, out)
+		}
 	}
 }
 
