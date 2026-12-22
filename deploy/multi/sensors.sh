@@ -53,7 +53,7 @@ die() { echo "sensors.sh: $*" >&2; exit 1; }
 usage() { sed -n '2,48s/^# \{0,1\}//p' "$0"; exit 2; }
 
 # The verifier is pinned by digest too: a moved tag must not change what checks the signatures.
-COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign:v3.1.3@sha256:9e5c2f2edc34351160407ca3416c61855bdf9403c3c5936e0f0be7fc261611b8"
+COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d"
 SKIP_VERIFY=0
 DRY_RUN=0
 IMAGE_VERIFIED=0

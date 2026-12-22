@@ -191,6 +191,11 @@ jobs:
       - name: Actions are pinned to commit SHAs
         run: bash .github/scripts/check-action-pins.sh
 
+      - name: One named cosign version
+        run: |
+          bash .github/scripts/check-cosign-pin.test.sh >/dev/null
+          bash .github/scripts/check-cosign-pin.sh
+
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
