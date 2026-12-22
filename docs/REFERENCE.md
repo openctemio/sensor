@@ -671,7 +671,7 @@ Settings: [docs.openctem.io/sensors/settings](https://docs.openctem.io/sensors/s
 | `SENSOR_TOOL_CGROUPS` | Per-task cgroup limits (CPU, memory, processes from each tool's `resources.profile`) where the sensor's cgroup is delegated: `auto`, or `off` for rlimits only | `auto` |
 | `SENSOR_PROTECT_FROM_OOM` | `true` protects the sensor process itself from the OOM killer (Linux; needs `CAP_SYS_RESOURCE`) | `false` |
 | `SENSOR_TOOL_RUNTIME` | How the tools ported to the tool contract (sdk-go `pkg/tool`) run: `out-of-process` (the sensor re-executes itself per task in the tool sandbox) or `in-process` (rollback) | `out-of-process` |
-| `SENSOR_ALLOW_PRIVATE_TARGETS` | Set `1` to allow scanning RFC1918 / IPv6 ULA targets. IMDS / loopback / CGNAT stay blocked regardless. See [Scanner safety model](#scanner-safety-model). | off |
+| `SENSOR_ALLOW_PRIVATE_TARGETS` | Set `1` to allow scanning RFC1918 / IPv6 ULA targets; `0` refuses them even when the host has `/etc/openctem/allow-private`. IMDS / loopback / CGNAT stay blocked regardless. See [Scanner safety model](#scanner-safety-model). | off |
 | `SENSOR_SCAN_ROOTS` | Directories (`:`-separated) that filesystem targets of dispatched code scans (betterleaks, semgrep, trivy fs) must resolve inside; a relative target is taken relative to the first. See [Scanner safety model](#scanner-safety-model). | the sensor's working directory (`/scan` in the images) |
 | `SENSOR_TEMPLATE_SIGNING_KEYS` | Only for a sensor that does **not** verify [signed jobs](#signed-jobs): the platform's template-signing public keys for this sensor's tenant (base64 Ed25519, comma-separated; from `GET /api/v1/scanner-templates/signing-key`). Custom templates in a scan run only with a signature one of them verifies. A sensor that verifies signed jobs trusts custom templates through the signed job and does not need it. This fallback will be removed. See [Nuclei template trust](#nuclei-template-trust-and-rate-limits). | none: without signed jobs, scans with custom templates fail |
 | `SENSOR_LOCAL_POLICY` | The sensor-local policy file (or `-local-policy`): targets, ports, tools, job types, custom templates, out-of-band callbacks, rate and a kill switch, set by the network owner; jobs outside it are refused whatever the platform sends. A policy that cannot be loaded stops the sensor. See [Sensor-local policy](#sensor-local-policy). | `/etc/openctem/sensor-policy.yaml` when it exists, else none |
@@ -1518,8 +1518,13 @@ in `internal/executor/target_security.go`):
   `::1`), and carrier-grade NAT (`100.64.0.0/10`), plus multicast/broadcast.
 - **Blocked by default, opt-in:** RFC1918 / IPv6 ULA private space
   (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). Set
-  `SENSOR_ALLOW_PRIVATE_TARGETS=1` to scan on-prem/internal targets. IMDS,
-  loopback, and CGNAT stay blocked regardless.
+  `SENSOR_ALLOW_PRIVATE_TARGETS=1` to scan on-prem/internal targets, or, where
+  the sensor sees the host's `/etc/openctem` (the install command mounts it),
+  run `sudo touch /etc/openctem/allow-private` on the host. The file works
+  without a restart, and removing it refuses private targets again. It counts
+  only when root owns it and its directory and nobody else can write to them,
+  never on an edge, and never while the variable is `0`. IMDS, loopback, and
+  CGNAT stay blocked regardless.
 
 Targets are checked according to the scanner that receives them. Network
 scanners (nuclei, the recon tools, and any scanner the sensor does not know)

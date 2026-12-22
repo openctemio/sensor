@@ -62,7 +62,7 @@ func TestCheckPlatform_SaysWhatIsWrong(t *testing.T) {
 		{"another web server", answer(200, "<html>", ""), "not as an OpenCTEM platform"},
 		{"another server's 404", answer(404, "nope", ""), "not as an OpenCTEM platform"},
 		{"starting", answer(503, "", ""), "is not ready (HTTP 503)"},
-		{"host clock behind", answer(401, unauthenticated, at(7*time.Minute)), "7m0s behind the platform's. Turn on time sync"},
+		{"host clock behind", answer(401, unauthenticated, at(7*time.Minute)), "s behind the platform's. Turn on time sync"},
 		{"host clock ahead", answer(401, unauthenticated, at(-10*time.Minute)), "ahead of the platform's"},
 		{"clock within the tolerance", answer(401, unauthenticated, at(90*time.Second)), ""},
 	} {

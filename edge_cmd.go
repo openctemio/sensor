@@ -47,6 +47,7 @@ import (
 // replace them).
 type edgeDeps struct {
 	getenv func(string) string
+	setenv func(key, value string) error
 	// stdinTTY reports whether standard input is a terminal (a person
 	// typing).
 	stdinTTY func() bool
@@ -55,7 +56,7 @@ type edgeDeps struct {
 	installed func(context.Context) map[string]bool
 }
 
-var defaultEdgeDeps = edgeDeps{getenv: os.Getenv, stdinTTY: stdinIsTerminal, stdin: os.Stdin, installed: installedRecon}
+var defaultEdgeDeps = edgeDeps{getenv: os.Getenv, setenv: os.Setenv, stdinTTY: stdinIsTerminal, stdin: os.Stdin, installed: installedRecon}
 
 func stdinIsTerminal() bool {
 	st, err := os.Stdin.Stat()
@@ -241,6 +242,11 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	// private ranges is refused here, whatever else the host sets.
 	if strings.TrimSpace(d.getenv(core.EnvSensorAllowPrivateTargets)) == "1" {
 		_, _ = fmt.Fprintf(stderr, "Error: %s=1: an edge checks public addresses only; unset it\n", core.EnvSensorAllowPrivateTargets)
+		return 2
+	}
+	// So is the host's consent file: 0 wins over it, here and in every tool.
+	if err := d.setenv(core.EnvSensorAllowPrivateTargets, "0"); err != nil {
+		_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
 		return 2
 	}
 	lp, err := core.LoadLocalPolicy(core.LocalPolicyOptions{Path: *policyPath})

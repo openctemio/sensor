@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/openctemio/contract/syncfeed"
+	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/mailbox"
 
 	"github.com/openctemio/sensor/internal/edge"
@@ -20,7 +21,7 @@ import (
 )
 
 func edgeEnv(m map[string]string, tty bool) edgeDeps {
-	return edgeDeps{getenv: func(k string) string { return m[k] }, stdinTTY: func() bool { return tty }, stdin: strings.NewReader(""),
+	return edgeDeps{getenv: func(k string) string { return m[k] }, setenv: func(k, v string) error { m[k] = v; return nil }, stdinTTY: func() bool { return tty }, stdin: strings.NewReader(""),
 		installed: func(context.Context) map[string]bool { return map[string]bool{} }}
 }
 
@@ -211,6 +212,19 @@ func TestEdgeRunRefusesPrivateTargets(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := runEdgeCommand([]string{"run"}, &out, &errb, edgeEnv(env, false)); code != 2 || !strings.Contains(errb.String(), "public addresses only") {
 		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+}
+
+// The file that lets a sensor scan private networks (core.HostPrivateFile)
+// does not count on an edge: a switch of 0 wins over it.
+func TestEdgeRunIgnoresThePrivateTargetsFile(t *testing.T) {
+	env := map[string]string{edge.EnvMailbox: "dir:" + t.TempDir(), edge.EnvStateDir: filepath.Join(t.TempDir(), "edge")}
+	var out, errb bytes.Buffer
+	if code := runEdgeCommand([]string{"run"}, &out, &errb, edgeEnv(env, false)); code != 1 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if got := env[core.EnvSensorAllowPrivateTargets]; got != "0" {
+		t.Fatalf("an edge runs with %s=%q, want 0", core.EnvSensorAllowPrivateTargets, got)
 	}
 }
 
