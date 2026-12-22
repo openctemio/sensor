@@ -14,6 +14,7 @@ package importparse
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -73,6 +74,9 @@ func (p *Parser) SupportedFormats() []string { return []string{string(p.format)}
 // CanParse reports whether data starts like the parser's format. gitleaks
 // output is accepted where betterleaks is (the same report shape).
 func (p *Parser) CanParse(data []byte) bool {
+	if p.format == importer.FormatBetterleaks && emptyList(data) {
+		return true
+	}
 	f, ok := importer.Detect(data)
 	if !ok {
 		return false
@@ -81,6 +85,14 @@ func (p *Parser) CanParse(data []byte) bool {
 		return true
 	}
 	return f == p.format
+}
+
+// emptyList reports whether data is "[]", what betterleaks writes when it
+// found nothing: no format can be told from it, so without this a clean scan
+// failed as unreadable.
+func emptyList(data []byte) bool {
+	var list []json.RawMessage
+	return json.Unmarshal(data, &list) == nil && list != nil && len(list) == 0
 }
 
 // Parse converts the scanner's output to CTIS.

@@ -21,3 +21,4 @@
 
 - `trivy-config` scans passed flags that `trivy config` does not know, so they failed. They work again.
 - A trivy or betterleaks run that ends with exit code 1 is a failed scan. Before, a scan that could not get its vulnerability database could end as "nothing found".
+- A secret scan that finds nothing ends as a clean scan. Before, it failed with "no parser recognizes the output".
