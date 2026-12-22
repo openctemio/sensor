@@ -947,7 +947,7 @@ func TestSetHeaderWritesAV4FileThatFollowsThePlatformScope(t *testing.T) {
 		t.Error("beta changed")
 	}
 	// A second header, a replaced value (case-insensitive name), a quote in a value.
-	if out, err := run("set-header", "acme", "ATTT", "it's here"); err != nil {
+	if out, err := run("set-header", "acme", "X-Scan-Team", "it's here"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if out, err := run("set-header", "acme", "x-netops", "dc2"); err != nil {
@@ -959,7 +959,7 @@ func TestSetHeaderWritesAV4FileThatFollowsThePlatformScope(t *testing.T) {
 		t.Errorf("headers:\n%s", got)
 	}
 	// unset removes one, then the block.
-	if out, err := run("unset-header", "acme", "ATTT"); err != nil {
+	if out, err := run("unset-header", "acme", "X-Scan-Team"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if out, err := run("unset-header", "acme", "X-NETOPS"); err != nil {
@@ -1058,7 +1058,7 @@ func TestSetHeaderRefusesAnOldSensor(t *testing.T) {
 func TestSetHeaderFileLoadsInTheSensor(t *testing.T) {
 	dir, run, _ := setup(t)
 	t.Setenv("STUB_VERSION", "v0.99.0")
-	for _, h := range [][2]string{{"X-Netops", "dc1"}, {"ATTT", "it's: here, {ok}"}} {
+	for _, h := range [][2]string{{"X-Netops", "dc1"}, {"X-Scan-Team", "it's: here, {ok}"}} {
 		if out, err := run("set-header", "acme", h[0], h[1]); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
@@ -1069,7 +1069,7 @@ func TestSetHeaderFileLoadsInTheSensor(t *testing.T) {
 		t.Fatalf("the sensor refuses the file:\n%s\n%v", b, err)
 	}
 	hs := lp.HTTPHeaders()
-	if len(hs) != 2 || hs[0].Name != "X-Netops" || hs[1].Name != "ATTT" || hs[1].Value != "it's: here, {ok}" {
+	if len(hs) != 2 || hs[0].Name != "X-Netops" || hs[1].Name != "X-Scan-Team" || hs[1].Value != "it's: here, {ok}" {
 		t.Fatalf("headers %+v", hs)
 	}
 	if lp.Report().Summary.Mode != "platform_scope" {
