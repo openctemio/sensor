@@ -151,3 +151,29 @@ func TestReal_SelfCheckFailsWhenAnIgnoreFileWorks(t *testing.T) {
 		t.Fatalf("the scan was accepted: %v", err)
 	}
 }
+
+// SECURITY: a scan of the history starts no program that the scanned
+// directory's own git configuration names, and does not pass as clean when a
+// part of the history is missing.
+func TestReal_GitConfigStartsNoProgram(t *testing.T) {
+	bin := hostiletest.RealTool(t, "betterleaks")
+	t.Setenv("HOME", t.TempDir())
+	for _, mode := range []string{"", "in-process"} {
+		t.Setenv(toolrun.EnvRuntime, mode)
+		for _, way := range hostiletest.GitWays {
+			t.Run(mode+" "+way, func(t *testing.T) {
+				tree, ran := t.TempDir(), filepath.Join(t.TempDir(), "ran")
+				hostiletest.GitProgram(t, tree, way, ran)
+				s := NewScanner()
+				s.Binary, s.History = bin, true
+				_, _, err := hostileScan(t, s, tree)
+				if _, statErr := os.Stat(ran); statErr == nil {
+					t.Error("the program ran")
+				}
+				if (err != nil) != (way == "partial clone") {
+					t.Errorf("scan error: %v", err)
+				}
+			})
+		}
+	}
+}

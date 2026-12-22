@@ -148,12 +148,17 @@ type history struct {
 //
 //   - a .gitattributes entry (-diff, binary) makes git log print "Binary files
 //     differ" instead of the lines: --text prints them whatever it says;
+//   - the repository's own .git/config can name programs git log starts (a
+//     signature check, a text conversion, an external diff) and a remote it
+//     fetches missing objects from, with a command: all of it is off. A
+//     missing object then fails the scan;
 //   - git log prints nothing for a merge commit, so what only the merge itself
 //     adds is not seen: it is compared with the merge git makes on its own.
 //     git writes that merge to an object directory of this run. A git older
 //     than 2.35 cannot do this, and shows no merge commit.
 func (s *Scanner) history(ctx context.Context, sp *isolate.Space, dir string) *history {
-	h := &history{dir: dir, logOpts: []string{"--text"}, env: map[string]string{}}
+	h := &history{dir: dir, logOpts: []string{"--no-show-signature", "--no-textconv", "--no-ext-diff", "--text"},
+		env: map[string]string{"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}}
 	res, err := s.git(ctx, sp, sp.Cwd, "version")
 	if err != nil {
 		return h
@@ -253,7 +258,7 @@ func (s *Scanner) selfCheck(ctx context.Context, sp *isolate.Space) error {
 	if err != nil {
 		return fail(err.Error())
 	}
-	if res.ExitCode != 0 && res.ExitCode != 1 {
+	if res.ExitCode != 0 {
 		return fail(fmt.Sprintf("exit %d", res.ExitCode))
 	}
 	b, err := os.ReadFile(report) //nolint:gosec // written by the run above

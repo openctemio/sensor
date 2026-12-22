@@ -14,13 +14,18 @@ import (
 )
 
 // RealTool is the path of a real tool: in OPENCTEM_REAL_TOOLS, else on PATH;
-// the test is skipped without one.
+// the test is skipped without one, except in CI (.github/scripts/real-tools.sh
+// fills a directory).
 func RealTool(t *testing.T, name string) string {
 	t.Helper()
 	if d := os.Getenv("OPENCTEM_REAL_TOOLS"); d != "" {
 		if _, err := os.Stat(filepath.Join(d, name)); err == nil {
 			return filepath.Join(d, name)
 		}
+		t.Fatalf("%s is not in OPENCTEM_REAL_TOOLS (%s)", name, d)
+	}
+	if os.Getenv("CI") != "" {
+		t.Fatal("OPENCTEM_REAL_TOOLS is not set: these tests must run in CI")
 	}
 	p, err := exec.LookPath(name)
 	if err != nil {
@@ -98,3 +103,58 @@ func HostileTrivy(host, outside string) map[string]map[string]string {
 		"ignore file":           {".trivyignore": "DS-0002\nDS-0026\n"},
 	}
 }
+
+// GitProgram is every way found to make git log start a program from the
+// repository's own .git/config; the program makes the file ran.
+func GitProgram(t *testing.T, tree, way, ran string) {
+	t.Helper()
+	git := func(stdin string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...) //nolint:gosec // fixed arguments of a test
+		cmd.Dir, cmd.Stdin = tree, strings.NewReader(stdin)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	prog := filepath.Join(filepath.Dir(ran), "prog")
+	Write(t, prog, "#!/bin/sh\ntouch "+ran+"\ncat \"$1\" 2>/dev/null\n")
+	if err := os.Chmod(prog, 0o700); err != nil { //nolint:gosec // a test program
+		t.Fatal(err)
+	}
+	git("", "init", "-q")
+	Write(t, filepath.Join(tree, "a.txt"), "a\n")
+	if way == "textconv" {
+		Write(t, filepath.Join(tree, ".gitattributes"), "* diff=x\n")
+	}
+	git("", "add", ".")
+	git("", "commit", "-qm", "x")
+	switch way {
+	case "signature":
+		raw := git("", "cat-file", "commit", "HEAD") + "\n"
+		head, msg, _ := strings.Cut(raw, "\n\n")
+		signed := head + "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n" + msg
+		git("", "update-ref", "HEAD", git(signed, "hash-object", "-t", "commit", "-w", "--stdin"))
+		git("", "config", "log.showSignature", "true")
+		git("", "config", "gpg.program", prog)
+	case "textconv":
+		git("", "config", "diff.x.textconv", prog)
+	case "external diff":
+		git("", "config", "diff.external", prog)
+	case "partial clone":
+		blob := git("", "rev-parse", "HEAD:a.txt")
+		if err := os.Remove(filepath.Join(tree, ".git", "objects", blob[:2], blob[2:])); err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range map[string]string{"core.repositoryformatversion": "1", "extensions.partialClone": "origin", "remote.origin.promisor": "true",
+			"remote.origin.partialclonefilter": "blob:none", "remote.origin.url": "ext::" + prog, "protocol.ext.allow": "always"} {
+			git("", "config", k, v)
+		}
+	default:
+		t.Fatalf("unknown way %q", way)
+	}
+}
+
+// GitWays are the ways of GitProgram.
+var GitWays = []string{"signature", "textconv", "external diff", "partial clone"}

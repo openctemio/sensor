@@ -304,6 +304,7 @@ func sensorSettings() *settingsreg.Registry {
 		secret(edge.EnvPairCode, "edge", "edge: the pairing code from the console; ignored once paired."),
 		s(edge.EnvPair, settingsreg.Enum, "edge", "edge: console (default) accepts a code from the environment; deny accepts only a code typed on the terminal."),
 		s("TRIVY_CACHE_DIR", settingsreg.Path, "tools", "trivy cache directory (needs a writable path on a read-only root filesystem)."),
+		s("SENSOR_MAVEN_SETTINGS", settingsreg.Path, "tools", "Maven settings.xml for trivy scans of files; its logins go to every repository a scanned pom.xml gives the same id."),
 		s("TRIVY_USERNAME", settingsreg.String, "tools", "Private registry user for trivy image scans."),
 		secret("TRIVY_PASSWORD", "tools", "Private registry password for trivy image scans."),
 		secret("TRIVY_REGISTRY_TOKEN", "tools", "Private registry token for trivy image scans."),

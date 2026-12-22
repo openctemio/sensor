@@ -64,6 +64,21 @@ func New(ctx context.Context, tool string) (context.Context, *Space, func(), err
 	return jctx, s, cleanup, nil
 }
 
+// ValidateTreeArgs refuses the options that compare with a baseline commit:
+// the engine then checks out files in the scanned directory, and git runs the
+// filter programs its own configuration names.
+func ValidateTreeArgs(args []string) error {
+	for _, a := range args {
+		flag, _, _ := strings.Cut(strings.TrimSpace(strings.ToLower(a)), "=")
+		name := strings.TrimLeft(flag, "-")
+		// Also a shortened name, which opengrep takes.
+		if name != "" && name != flag && (strings.HasPrefix(name, "baseline") || strings.HasPrefix("baseline-commit", name)) {
+			return fmt.Errorf("extra arg %q is not allowed: a scan compares with no baseline commit", a)
+		}
+	}
+	return nil
+}
+
 // TreeEnv is Env for an engine that must start in the scanned tree and asks
 // git for its file list there: the tree's own git configuration (a mounted
 // directory can hold any) must not name a program for git to run.
@@ -113,8 +128,9 @@ func Env(tool string) map[string]string {
 // TrivyEnv is the environment of one trivy run, on top of the scanner
 // allowlist: every other TRIVY_ variable is emptied (trivy reads an empty one
 // as not set), and the registry login is written for image ("" for a scan of
-// files) and the operator's own registries.
-func (s *Space) TrivyEnv(environ []string, image string) (map[string]string, error) {
+// files) and the operator's own registries. maven is a settings.xml for a scan
+// of files ("" none).
+func (s *Space) TrivyEnv(environ []string, image, maven string) (map[string]string, error) {
 	env := Env("trivy")
 	for _, kv := range environ {
 		k, _, ok := strings.Cut(kv, "=")
@@ -127,7 +143,79 @@ func (s *Space) TrivyEnv(environ []string, image string) (map[string]string, err
 		return nil, err
 	}
 	env["DOCKER_CONFIG"] = cfg
+	if image == "" {
+		if err := s.fileScanHome(environ, maven, env); err != nil {
+			return nil, err
+		}
+	}
 	return env, nil
+}
+
+// MavenSettings names a Maven settings.xml for trivy's scans of files.
+const MavenSettings = "SENSOR_MAVEN_SETTINGS"
+
+// fileScanHome is the home directory of a trivy run that scans files. The
+// tree decides which hosts trivy asks for a parent or a module (a pom.xml, a
+// Terraform source), and trivy sends a login of ~/.m2/settings.xml to any
+// repository a pom.xml gives the same id. So the sensor's home, with its
+// Maven, git and Terraform logins, is not used: only its local Maven
+// repository is linked, and the database cache stays where it was. An
+// operator who needs a login for private parents names a settings file
+// (MavenSettings).
+func (s *Space) fileScanHome(environ []string, maven string, env map[string]string) error {
+	home := filepath.Join(s.Dir, "home")
+	m2 := filepath.Join(home, ".m2")
+	if err := os.MkdirAll(m2, 0o700); err != nil {
+		return err
+	}
+	old := envValue(environ, "HOME")
+	if old != "" {
+		repo := filepath.Join(old, ".m2", "repository")
+		if fi, err := os.Stat(repo); err == nil && fi.IsDir() {
+			_ = os.Symlink(repo, filepath.Join(m2, "repository")) // without it trivy asks the repositories
+		}
+	}
+	if maven != "" {
+		b, err := os.ReadFile(maven) //nolint:gosec // the operator's own path
+		if err != nil {
+			return fmt.Errorf("%s: %w", MavenSettings, err)
+		}
+		if err := os.WriteFile(filepath.Join(m2, "settings.xml"), b, 0o600); err != nil {
+			return err
+		}
+	}
+	if envValue(environ, "TRIVY_CACHE_DIR") == "" {
+		switch x := envValue(environ, "XDG_CACHE_HOME"); {
+		case x != "":
+			env["TRIVY_CACHE_DIR"] = filepath.Join(x, "trivy")
+		case old != "":
+			env["TRIVY_CACHE_DIR"] = filepath.Join(old, ".cache", "trivy")
+		}
+	}
+	env["HOME"] = home
+	return nil
+}
+
+// NotPassed says which TRIVY_ settings of the operator do not reach trivy
+// ("" none), so that none loses its effect without a word.
+func NotPassed(environ []string) string {
+	var names []string
+	for _, kv := range environ {
+		k, v, ok := strings.Cut(kv, "=")
+		if ok && v != "" && strings.HasPrefix(k, "TRIVY_") && !slices.Contains(trivyEnv, k) && !slices.Contains(names, k) &&
+			!slices.Contains([]string{"TRIVY_USERNAME", "TRIVY_PASSWORD", "TRIVY_REGISTRY_TOKEN"}, k) {
+			names = append(names, k)
+		}
+	}
+	var out []string
+	if len(names) > 0 {
+		slices.Sort(names)
+		out = append(out, "these variables are not passed to trivy: "+strings.Join(names, ", "))
+	}
+	if strings.Contains(envValue(environ, "TRIVY_USERNAME"), ",") {
+		out = append(out, "TRIVY_USERNAME names several logins: only the first is used; use a docker login per registry instead")
+	}
+	return strings.Join(out, "; ")
 }
 
 func envValue(environ []string, name string) string {

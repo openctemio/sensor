@@ -13,6 +13,7 @@ import (
 
 	"github.com/openctemio/sensor/internal/scanners/importparse"
 	"github.com/openctemio/sensor/internal/scanners/internal/hostiletest"
+	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
 	"github.com/openctemio/sensor/internal/toolrun"
 	"github.com/openctemio/sensor/internal/unusedconfig"
 )
@@ -146,6 +147,50 @@ func TestReal_NoLoginForTheTreesHosts(t *testing.T) {
 		if len(evil.Paths) != 0 {
 			t.Errorf("%q: requests to the tree's host: %v, credentials %v", mode, evil.Paths, evil.Auth)
 		}
+	}
+}
+
+// SECURITY: a pom.xml names a repository of its author's with the id of one the
+// sensor's user has a login for: trivy asks that repository for the parent,
+// without the login. A settings file the operator names is used.
+func TestReal_MavenLoginStaysHome(t *testing.T) {
+	bin := hostiletest.RealTool(t, "trivy")
+	hostileEnv(t)
+	t.Setenv("HTTP_PROXY", "")
+	settings := filepath.Join(os.Getenv("HOME"), ".m2", "settings.xml")
+	hostiletest.Write(t, settings, "<settings><servers><server><id>corp</id><username>madeup</username><password>madeup</password></server></servers></settings>")
+	for _, mode := range []string{"", "in-process"} {
+		t.Setenv(toolrun.EnvRuntime, mode)
+		reg, tree := hostiletest.NewRegistry(t), t.TempDir()
+		hostiletest.Write(t, filepath.Join(tree, "pom.xml"), "<project xmlns=\"http://maven.apache.org/POM/4.0.0\"><modelVersion>4.0.0</modelVersion>"+
+			"<parent><groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0</version></parent><artifactId>a</artifactId>"+
+			"<repositories><repository><id>corp</id><url>"+reg.URL+"/v2/repo</url></repository></repositories></project>")
+		s := NewScanner()
+		s.Binary, s.Scanners = bin, []string{"license"}
+		if _, _, err := hostileScan(t, s, tree); err != nil {
+			t.Fatal(err)
+		}
+		if len(reg.Paths) == 0 || len(reg.Auth) != 0 {
+			t.Errorf("%q: requests %v, logins %v: want requests without a login", mode, reg.Paths, reg.Auth)
+		}
+		s.MavenSettings = settings
+		if _, _, err := hostileScan(t, s, tree); err != nil {
+			t.Fatal(err)
+		}
+		if len(reg.Auth) == 0 {
+			t.Errorf("%q: the operator's settings file is not used", mode)
+		}
+	}
+}
+
+// A setting that does not reach trivy is named.
+func TestNotPassed(t *testing.T) {
+	got := isolate.NotPassed([]string{"TRIVY_SERVER=x", "TRIVY_CACHE_DIR=/c", "TRIVY_USERNAME=a,b", "TRIVY_OUTPUT=y", "TRIVY_TOKEN=", "PATH=/bin"})
+	if !strings.Contains(got, "TRIVY_OUTPUT, TRIVY_SERVER;") || !strings.Contains(got, "only the first is used") || strings.Contains(got, "a,b") {
+		t.Errorf("%q", got)
+	}
+	if got := isolate.NotPassed([]string{"TRIVY_USERNAME=a", "TRIVY_PASSWORD=b"}); got != "" {
+		t.Errorf("%q", got)
 	}
 }
 

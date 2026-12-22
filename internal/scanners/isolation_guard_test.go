@@ -136,3 +136,23 @@ r='[{"RuleID":"github-pat","File":"sub/app.yaml"}]'
 		})
 	}
 }
+
+// A scan compares with no baseline commit: the engine would check out files in
+// the scanned directory, and git runs the filters its configuration names.
+func TestNoBaselineInTheScannedTree(t *testing.T) {
+	bin, tree := filepath.Join(t.TempDir(), "tool"), t.TempDir()
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil { //nolint:gosec // a test tool
+		t.Fatal(err)
+	}
+	t.Setenv(toolrun.EnvRuntime, "in-process")
+	sg, og := semgrep.NewScanner(), opengrep.NewScanner()
+	sg.Binary, sg.Configs, og.Binary, og.Configs = bin, []string{filepath.Dir(bin)}, bin, []string{filepath.Dir(bin)}
+	for _, arg := range []string{"--baseline-commit", "--baseline-commit=HEAD", "--base=HEAD", " --Baseline-Commit"} {
+		opts := &core.ScanOptions{ExtraArgs: []string{arg}}
+		for name, s := range map[string]core.Scanner{"semgrep": sg, "opengrep": og} {
+			if _, err := s.Scan(t.Context(), tree, opts); err == nil || !strings.Contains(err.Error(), "baseline") {
+				t.Errorf("%s accepted %s: %v", name, arg, err)
+			}
+		}
+	}
+}

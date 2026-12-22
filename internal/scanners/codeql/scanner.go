@@ -4,17 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
-	"github.com/openctemio/sensor/internal/unusedconfig"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/openctemio/sdk-go/pkg/core"
+
 	"github.com/openctemio/sensor/internal/jobfiles"
+	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
 	"github.com/openctemio/sensor/internal/scanners/internal/report"
 	"github.com/openctemio/sensor/internal/toolrun"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 )
 
 const (

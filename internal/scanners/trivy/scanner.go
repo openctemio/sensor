@@ -5,16 +5,18 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
-	"github.com/openctemio/sensor/internal/scanners/internal/report"
-	"github.com/openctemio/sensor/internal/unusedconfig"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openctemio/sdk-go/pkg/core"
+
+	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
+	"github.com/openctemio/sensor/internal/scanners/internal/report"
 	"github.com/openctemio/sensor/internal/toolrun"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 )
 
 const (
@@ -51,6 +53,10 @@ type Scanner struct {
 
 	// Image scanning options
 	IgnorePolicy string // OPA policy file for ignoring
+
+	// MavenSettings is a Maven settings.xml for a scan of files
+	// (SENSOR_MAVEN_SETTINGS; isolate.MavenSettings).
+	MavenSettings string
 
 	// Per-scan settings (settings.go), each one flag from a closed set.
 	IncludeDevDeps    bool     // --include-dev-deps
@@ -207,6 +213,11 @@ func (s *Scanner) Scan(ctx context.Context, target string, opts *core.ScanOption
 		return nil, err
 	}
 	sc = sc.forCapability(opts)
+	notPassedOnce.Do(func() {
+		if n := isolate.NotPassed(os.Environ()); n != "" {
+			fmt.Printf("[trivy] %s\n", n)
+		}
+	})
 	if sc, err = sc.withAbsolutePaths(); err != nil {
 		return nil, err
 	}
@@ -216,11 +227,17 @@ func (s *Scanner) Scan(ctx context.Context, target string, opts *core.ScanOption
 	return sc.scanDirect(ctx, target, opts)
 }
 
+// notPassedOnce: the operator's settings do not change while the sensor runs.
+var notPassedOnce sync.Once
+
 // withAbsolutePaths resolves the operator's paths from the sensor's working
 // directory: trivy starts in a directory of the run.
 func (s *Scanner) withAbsolutePaths() (*Scanner, error) {
 	c := *s
-	for _, p := range []*string{&c.CacheDir, &c.IgnorePolicy} {
+	if c.MavenSettings == "" {
+		c.MavenSettings = strings.TrimSpace(os.Getenv(isolate.MavenSettings))
+	}
+	for _, p := range []*string{&c.CacheDir, &c.IgnorePolicy, &c.MavenSettings} {
 		if *p == "" || filepath.IsAbs(*p) {
 			continue
 		}
@@ -273,9 +290,6 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 		defer cleanupReport()
 		write = append(write, filepath.Dir(outputFile))
 	}
-	if s.CacheDir != "" {
-		write = append(write, s.CacheDir)
-	}
 	image := ""
 	var unused []string
 	if s.Mode == ScanModeImage {
@@ -283,9 +297,15 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 	} else {
 		unused = unusedconfig.Find("trivy", absTarget)
 	}
-	env, err := sp.TrivyEnv(os.Environ(), image)
+	env, err := sp.TrivyEnv(os.Environ(), image, s.MavenSettings)
 	if err != nil {
 		return nil, err
+	}
+
+	for _, dir := range []string{s.CacheDir, env["TRIVY_CACHE_DIR"]} {
+		if dir != "" && os.MkdirAll(dir, 0o700) == nil { //nolint:gosec // the operator's cache directory
+			write = append(write, dir)
+		}
 	}
 
 	// Build trivy arguments

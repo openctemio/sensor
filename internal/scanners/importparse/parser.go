@@ -15,7 +15,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/openctemio/sensor/internal/unusedconfig"
 	"path/filepath"
 	"strings"
 
@@ -23,7 +22,9 @@ import (
 	"github.com/openctemio/ctis/v2/importer"
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/ctis"
+
 	"github.com/openctemio/sensor/internal/assetctx"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 )
 
 // Parser is a core.Parser over one ctis/importer format.

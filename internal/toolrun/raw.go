@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/openctemio/sensor/internal/unusedconfig"
 
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/toolhost"
 	"github.com/openctemio/sdk-go/pkg/tool"
+
+	"github.com/openctemio/sensor/internal/unusedconfig"
 )
 
 // Tools whose output the sensor parses with the scan's parse options (the

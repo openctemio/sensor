@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
-	"github.com/openctemio/sensor/internal/unusedconfig"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,8 +13,11 @@ import (
 	"time"
 
 	"github.com/openctemio/sdk-go/pkg/core"
+
+	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
 	"github.com/openctemio/sensor/internal/scanners/internal/report"
 	"github.com/openctemio/sensor/internal/toolrun"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 )
 
 const (
@@ -300,9 +301,9 @@ func (s *Scanner) run(ctx context.Context, target string, opts *core.SecretScanO
 		return "", nil, 0, "", fmt.Errorf("failed to execute betterleaks: %w", err)
 	}
 
-	// Exit codes: 0 = no leaks (or leaks with --exit-code 0), 1 = leaks
-	// found, anything else is an error.
-	if execResult.ExitCode != 0 && execResult.ExitCode != 1 {
+	// With --exit-code 0 betterleaks exits 0 also when it found something: 1
+	// is an error, such as a part of the history it could not read.
+	if execResult.ExitCode != 0 {
 		return "", nil, 0, "", fmt.Errorf("betterleaks exited with code %d: %s", execResult.ExitCode, string(execResult.Stderr))
 	}
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/openctemio/sensor/internal/unusedconfig"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/openctemio/sensor/internal/scanners/internal/report"
 	"github.com/openctemio/sensor/internal/scanners/internal/tenantrules"
 	"github.com/openctemio/sensor/internal/toolrun"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 )
 
 const (
@@ -173,6 +173,9 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 	// Build semgrep arguments
 	if opts != nil {
 		if err := core.ValidateExtraArgs(opts.ExtraArgs); err != nil {
+			return nil, err
+		}
+		if err := isolate.ValidateTreeArgs(opts.ExtraArgs); err != nil {
 			return nil, err
 		}
 	}

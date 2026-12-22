@@ -123,6 +123,11 @@ jobs:
       - name: Install dependencies
         run: go mod download
 
+      - name: Real scanners for the tests
+        run: |
+          bash .github/scripts/real-tools.sh "$RUNNER_TEMP/real-tools"
+          echo "OPENCTEM_REAL_TOOLS=$RUNNER_TEMP/real-tools" >> "$GITHUB_ENV"
+
       - name: Run tests
         run: go test -v -race ./...
 
