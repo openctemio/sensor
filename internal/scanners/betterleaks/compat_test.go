@@ -73,13 +73,13 @@ func TestParseRefusesV2Envelope(t *testing.T) {
 // passing them made every scan with exclusions fail.
 func TestBuildArgsOnlyPassesSupportedFlags(t *testing.T) {
 	s := NewScanner()
-	args := s.buildArgs("/scan", "/tmp/r.json", &core.SecretScanOptions{Exclude: []string{"vendor"}, NoGit: true, ConfigFile: "/cfg.toml"})
+	args := s.buildArgs([]string{"dir", "/scan"}, "/tmp/r.json", "/none", &core.SecretScanOptions{Exclude: []string{"vendor"}, NoGit: true, ConfigFile: "/cfg.toml"})
 	for _, bad := range []string{"--exclude-path", "--no-git"} {
 		if slices.Contains(args, bad) {
 			t.Errorf("args contain unsupported flag %s: %v", bad, args)
 		}
 	}
-	want := []string{"dir", "/scan", "--report-format", "json", "--report-path", "/tmp/r.json", "--exit-code", "0", "--no-banner", "--config", "/cfg.toml", "--ignore-gitleaks-allow"}
+	want := []string{"dir", "/scan", "--report-format", "json", "--report-path", "/tmp/r.json", "--exit-code", "0", "--no-banner", "--ignore-gitleaks-allow", "--gitleaks-ignore-path", "/none", "--config", "/cfg.toml"}
 	if !slices.Equal(args, want) {
 		t.Errorf("args = %v\nwant   %v", args, want)
 	}
@@ -89,7 +89,7 @@ func TestBuildArgsOnlyPassesSupportedFlags(t *testing.T) {
 func TestBuildArgsNeverPassesVerbose(t *testing.T) {
 	s := NewScanner()
 	s.Verbose = true
-	if args := s.buildArgs("/scan", "/tmp/r.json", nil); slices.Contains(args, "--verbose") || slices.Contains(args, "-v") {
+	if args := s.buildArgs([]string{"dir", "/scan"}, "/tmp/r.json", "/none", nil); slices.Contains(args, "--verbose") || slices.Contains(args, "-v") {
 		t.Fatalf("args = %v: --verbose prints raw secrets", args)
 	}
 }

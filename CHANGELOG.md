@@ -16,6 +16,27 @@ Unreleased changes are kept one file per change in
 
 ## [Unreleased]
 
+## [v0.44.0] — 2026-12-22
+
+### Added: a request log on the sensor
+
+- The sensor keeps one line for each request a job sent to a target, on its own
+  disk for 30 days: time, host, address, port and tool, and for plain HTTP the
+  method, path and status. The sensor does not open HTTPS, so an HTTPS line has
+  no path, method or status. No bodies, headers or query strings.
+- On by default, at most 1 GiB, encrypted per organization in `requests/` on the
+  data volume. `SENSOR_REQUEST_LOG=off` turns it off,
+  `SENSOR_REQUEST_LOG_MAX_MB` sets the cap. Nothing in it leaves the sensor.
+
+### Added: results say what each job sent
+
+- A result carries `run_log`: per host the number of requests and connections,
+  the first and last time and the answers by status class, and the ids of the
+  checks that ran (every nuclei template that sent a request, also when nothing
+  matched, and the httpx probes; the nuclei list on Linux only). The platform uses it to answer "was this
+  traffic yours?". No URL, header, body or credential is in it. Older platforms
+  ignore it; nothing to configure.
+
 ## [v0.43.2] — 2026-12-20
 
 ### Upgrade notes: pinned job-signing key with `SENSOR_REQUIRE_SIGNED_JOBS=false`

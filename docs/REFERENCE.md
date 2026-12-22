@@ -140,7 +140,7 @@ that contact their targets unless `SENSOR_SANDBOX=off` (see
 [Tool sandbox](#tool-sandbox)).
 
 ```bash
-SENSOR_VERSION=v0.43.2   # the release to install
+SENSOR_VERSION=v0.44.0   # the release to install
 curl -sSLO "https://github.com/openctemio/sensor/releases/download/${SENSOR_VERSION}/openctemio-sensor_${SENSOR_VERSION#v}_linux_amd64.tar.gz"
 tar xzf "openctemio-sensor_${SENSOR_VERSION#v}_linux_amd64.tar.gz" openctemio-sensor
 sudo install -m 0755 openctemio-sensor /usr/local/bin/
@@ -166,9 +166,9 @@ keyless signing: the signature's certificate names this repository's
 token. No long-lived signing key exists. Check an image before you run it:
 
 ```bash
-cosign verify ghcr.io/openctemio/sensor:v0.43.2 \
+cosign verify ghcr.io/openctemio/sensor:v0.44.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/openctemio/sensor/.github/workflows/docker-publish.yml@refs/tags/v0.43.2
+  --certificate-identity https://github.com/openctemio/sensor/.github/workflows/docker-publish.yml@refs/tags/v0.44.0
 ```
 
 Release archives: `checksums.txt` is signed the same way by `release.yml`
@@ -177,7 +177,7 @@ Release archives: `checksums.txt` is signed the same way by `release.yml`
 ```bash
 cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/openctemio/sensor/.github/workflows/release.yml@refs/tags/v0.43.2
+  --certificate-identity https://github.com/openctemio/sensor/.github/workflows/release.yml@refs/tags/v0.44.0
 sha256sum -c checksums.txt --ignore-missing
 ```
 
@@ -193,7 +193,7 @@ heartbeat, and runs the scans the platform dispatches to it:
 docker run -d --name openctem-sensor --restart unless-stopped \
   -e SENSOR_API_URL=https://openctem.example.com \
   -v openctem-sensor-data:/var/lib/openctem \
-  ghcr.io/openctemio/sensor:v0.43.2
+  ghcr.io/openctemio/sensor:v0.44.0
 ```
 
 The same with Docker Compose:
@@ -201,7 +201,7 @@ The same with Docker Compose:
 ```yaml
 services:
   sensor:
-    image: ghcr.io/openctemio/sensor:v0.43.2   # pin a release; never latest in production
+    image: ghcr.io/openctemio/sensor:v0.44.0   # pin a release; never latest in production
     restart: unless-stopped
     # Hardened as in the platform's install snippet: read-only root
     # filesystem, no capabilities (add NET_RAW to cap_add only for naabu SYN
@@ -842,6 +842,37 @@ container. The platform
 issues expiring keys only when its `SENSOR_KEY_TTL` is set; with no TTL a
 renewal (once, on the first start with renewal on) yields a key that never
 expires and nothing else happens.
+
+### What a scanned repository cannot decide
+
+A scanned directory belongs to whoever can write to the repository, so it does
+not configure its own scan. trivy, betterleaks and CodeQL start in an empty
+private directory and get no configuration, ignore or secret-rule file of the
+scanned directory. semgrep and opengrep get their rules from the platform and
+the sensor and report results under inline ignore comments and
+`.semgrepignore`. When the directory contains such a file, the sensor's log
+and the report (`metadata.properties.unused_config`) name it. To suppress a
+result, use a suppression rule or a decision on the finding in OpenCTEM, or
+import a VEX document for a vulnerability.
+
+The registry login for trivy (`TRIVY_USERNAME` with `TRIVY_PASSWORD`,
+`TRIVY_REGISTRY_TOKEN`, or the sensor's docker login) is used only for the
+registry of the scanned image and for the registries named in
+`TRIVY_DB_REPOSITORY`, `TRIVY_JAVA_DB_REPOSITORY` and
+`TRIVY_CHECKS_BUNDLE_REPOSITORY`. trivy never gets `TRIVY_TOKEN`,
+`TRIVY_SERVER`, `TRIVY_CONFIG` or `TRIVY_OUTPUT`; the log names the `TRIVY_*`
+variables it does not get.
+
+A scan of files runs trivy without the home directory of the sensor's user, so
+no Maven, git or Terraform login of that user is used for a host that a file
+in the repository names. Its local Maven repository is still read. If your
+projects have parents in a private Maven repository, name a `settings.xml` in
+`SENSOR_MAVEN_SETTINGS`. trivy sends its login to every repository that a
+scanned `pom.xml` gives the same id, whatever its address is, so use a
+read-only login and scan only repositories you trust.
+
+One thing in the files still counts: trivy honours an inline
+`trivy:ignore` comment in a configuration file, and no option turns that off.
 
 ### Tool sandbox
 

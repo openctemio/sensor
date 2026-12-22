@@ -11,9 +11,11 @@ import (
 
 	"github.com/openctemio/sdk-go/pkg/core"
 
+	"github.com/openctemio/sensor/internal/scanners/internal/isolate"
 	"github.com/openctemio/sensor/internal/scanners/internal/report"
 	"github.com/openctemio/sensor/internal/scanners/internal/tenantrules"
 	"github.com/openctemio/sensor/internal/toolrun"
+	"github.com/openctemio/sensor/internal/unusedconfig"
 )
 
 const (
@@ -173,6 +175,9 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 		if err := core.ValidateExtraArgs(opts.ExtraArgs); err != nil {
 			return nil, err
 		}
+		if err := isolate.ValidateTreeArgs(opts.ExtraArgs); err != nil {
+			return nil, err
+		}
 	}
 	// The organization's rules run as a copy whose ids the report maps
 	// back to tenant:-prefixed ids (tenantrules).
@@ -205,7 +210,7 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 	}
 
 	// Build environment
-	env := make(map[string]string)
+	env := isolate.TreeEnv("semgrep")
 	if opts != nil && len(opts.Env) > 0 {
 		for k, v := range opts.Env {
 			env[k] = v
@@ -244,6 +249,8 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 	// Clean up output file
 	_ = os.Remove(outputFile)
 
+	outputData = tenant.RestoreReport(outputData)
+	unusedconfig.Note(absTarget, outputData, unusedconfig.Find("semgrep", absTarget))
 	result := &core.ScanResult{
 		ScannerName:    s.Name(),
 		ScannerVersion: s.version,
@@ -251,7 +258,7 @@ func (s *Scanner) scanDirect(ctx context.Context, target string, opts *core.Scan
 		FinishedAt:     time.Now().Unix(),
 		DurationMs:     time.Since(start).Milliseconds(),
 		ExitCode:       execResult.ExitCode,
-		RawOutput:      tenant.RestoreReport(outputData),
+		RawOutput:      outputData,
 		Stderr:         string(execResult.Stderr),
 	}
 

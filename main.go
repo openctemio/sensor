@@ -32,6 +32,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -324,12 +325,6 @@ func main() {
 				state = probeTool(n.name).Describe()
 			}
 			fmt.Printf("    %-15s - %-45s [%s]\n", n.name, n.description, state)
-		}
-		fmt.Println()
-		fmt.Println("  Preset scanners:")
-		for _, name := range core.ListPresetScanners() {
-			cfg := core.PresetScanners[name]
-			fmt.Printf("    %-15s - %s\n", name, strings.Join(cfg.Capabilities, ", "))
 		}
 		fmt.Println()
 		fmt.Println("Usage examples:")
@@ -1144,6 +1139,10 @@ func lookupScanRoots(name string) (string, bool) {
 	return os.LookupEnv(core.EnvScanRoots)
 }
 
+// removedPresets are the scanners the sensor ran with a ready-made command
+// line in the scanned directory.
+var removedPresets = []string{"slither", "checkov", "bandit", "gosec", "snyk"}
+
 func getScanner(cfg ScannerConfig, verbose bool) (core.Scanner, error) {
 	// A retired name ("gitleaks" in an older config or CI template) runs its
 	// replacement.
@@ -1157,14 +1156,9 @@ func getScanner(cfg ScannerConfig, verbose bool) (core.Scanner, error) {
 		return nt.build(cfg, verbose)
 	}
 
-	// Fall back to generic preset scanner
-	scanner, err := core.NewPresetScanner(cfg.Name)
-	if err == nil {
-		scanner.SetVerbose(verbose)
-		return scanner, nil
-	}
-
-	// Custom scanner
+	// A scanner of the operator's own: it starts in the scanned directory, so
+	// its arguments must keep that directory from configuring it. The sensor
+	// brings no ready-made command line of this kind.
 	if cfg.Binary != "" {
 		return core.NewBaseScanner(&core.BaseScannerConfig{
 			Name:        cfg.Name,
@@ -1176,6 +1170,10 @@ func getScanner(cfg ScannerConfig, verbose bool) (core.Scanner, error) {
 		}), nil
 	}
 
+	if slices.Contains(removedPresets, cfg.Name) {
+		return nil, fmt.Errorf("scanner %s is no longer built in: it reads its configuration, and some run code, from the scanned directory. "+
+			"To run it on repositories you trust, configure it with binary and args", cfg.Name)
+	}
 	return nil, fmt.Errorf("unknown scanner: %s (use -list-tools to see available)", cfg.Name)
 }
 
