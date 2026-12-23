@@ -188,6 +188,44 @@ jobs:
             "$NETNS_IMAGE" \
             /t/nuclei.test -test.v -test.count=1 -test.run 'RealNucleiKeepsToWebScope|RealNucleiThroughThePool'
 
+  # A shared sensor built from this commit against published platforms, with
+  # its default settings: it enrolls and does one job
+  # (scripts/platform-test.sh). The binary goes on top of the last published
+  # image, so the job needs no image build.
+  platform:
+    name: Shared sensor on platform ${{ matrix.release }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - release: v0.34.0
+            image: ghcr.io/openctemio/openctem:v0.34.0@sha256:d67c51eaaa4f7e1abd53099d2f10104b33b78e6513c6e5c6b50be04d0e61bc92
+          - release: v0.35.1
+            image: ghcr.io/openctemio/openctem:v0.35.1@sha256:7e1cf1d6884719b3b9d500ec74e41690493d86c1ab2d07e21f76a3c973ccd5b1
+    env:
+      SENSOR_BASE: ghcr.io/openctemio/sensor:v0.44.1@sha256:dd218f2f5e59aa34c7020e6159d8185b0ab80672ecf27f10c9fc874e2f7ee5a1
+      PLATFORM_IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: Put this commit's sensor on the published image
+        run: |
+          mkdir -p "$RUNNER_TEMP/image"
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v0.0.0-ci" -o "$RUNNER_TEMP/image/openctemio-sensor" .
+          printf 'FROM %s\nCOPY openctemio-sensor /usr/local/bin/openctemio-sensor\n' "$SENSOR_BASE" > "$RUNNER_TEMP/image/Dockerfile"
+          docker build -q -t sensor-under-test "$RUNNER_TEMP/image"
+
+      - name: Enroll a shared sensor and give it one job
+        run: scripts/platform-test.sh "$PLATFORM_IMAGE" sensor-under-test
+
   lint:
     runs-on: ubuntu-latest
     steps:
