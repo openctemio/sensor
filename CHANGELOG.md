@@ -20,7 +20,7 @@ Unreleased changes are kept one file per change in
 
 ### Upgrade notes: v0.45.0
 
-- DNS posture lookups need platform v0.36.0. With an earlier platform the sensor offers them, the platform ignores the offer, and everything else works.
+- No released platform asks for DNS posture lookups yet. The sensor offers them, the platform ignores the offer, and everything else works.
 - Nothing to do for a paired sensor: it keeps its identity, and going back to v0.44.1 works. A shared sensor can drop `SENSOR_TRANSPORT=v2`; it keeps working with it too.
 - The one-line install command is shown by platforms from v0.36.0. Pairing codes, enrollment tokens and API keys work as before; checked with platforms v0.34.0 and v0.35.1.
 - `SENSOR_ALLOW_PRIVATE_TARGETS=0` now refuses private targets even when the host has `/etc/openctem/allow-private`.
