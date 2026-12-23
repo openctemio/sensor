@@ -16,6 +16,46 @@ Unreleased changes are kept one file per change in
 
 ## [Unreleased]
 
+## [v0.45.0] — 2026-12-23
+
+### Upgrade notes: v0.45.0
+
+- Nothing to do for a paired sensor: it keeps its identity, and going back to v0.44.1 works. A shared sensor can drop `SENSOR_TRANSPORT=v2`; it keeps working with it too.
+- The one-line install command is shown by platforms from v0.36.0. Pairing codes, enrollment tokens and API keys work as before; checked with platforms v0.34.0 and v0.35.1.
+- `SENSOR_ALLOW_PRIVATE_TARGETS=0` now refuses private targets even when the host has `/etc/openctem/allow-private`.
+
+### Added: DNS posture lookups for the platform (check.dns_posture@1)
+
+- A shared (platform) sensor with a pinned job-signing key now answers the platform's DNS posture lookups, in every profile but relay: for one organization's registered domain and names under it, where they point, whether delegations answer, and the mail, DNSSEC, CAA and DKIM records. The answers are raw; the platform judges them.
+- New settings `SENSOR_DNS_POSTURE` (`auto`, `0`, `1`) and `SENSOR_DNS_RESOLVER` (default: the host's resolvers). A host without a readable resolver starts as before, with the lookups off and one line that says why.
+- The sensor needs port 53 (UDP and TCP) to its resolver, and to public name servers for a delegation that fails. A name server with a private or reserved address is never asked.
+- The config report has a check of that resolver: whether it answers and validates DNSSEC.
+
+### Added: install the sensor with one command
+
+- `docker run --rm <image> install <platform URL> --join <value> | sh` installs the sensor on a Docker host. It first checks from a container that the host reaches the platform, that the certificate and the clock are right and that the join value is whole; if not, it says what to do and changes nothing. The script then starts one hardened container and shows the code and fingerprint until an administrator approves the sensor.
+- The script runs on the host with the Docker rights of the person who runs it. Without `| sh` it is only printed. It uses no sudo and no Docker socket. It never touches a sensor or volume that is already there, and removes what it made when the install fails.
+- `--proxy`, `--name` and `--image` are optional. Podman and rootless Docker are not supported by this command; use the separate steps.
+
+### Added: the join value
+
+- `SENSOR_JOIN`, `pair -join` and `sensors.sh add --join` take the join value of the console's install command: the organization the sensor is for, and the platform's fingerprints it checks before it trusts anything.
+
+### Added: allow private networks with a file on the host
+
+- `sudo touch /etc/openctem/allow-private` on the sensor's host lets the sensor scan private networks, and removing the file refuses them again, without a restart. It works where the sensor sees the host's `/etc/openctem`: the install command and the `docker run` commands that mount it. It counts only when root owns the file and its directory and nobody else can write to them.
+- `SENSOR_ALLOW_PRIVATE_TARGETS=1` works as before; `0` refuses private targets even when the file exists. An edge never scans private networks, whatever the file says.
+
+### Fixed: a shared sensor works with its default settings
+
+- A sensor enrolled as a shared sensor of the instance uses sensor protocol v2 and no longer asks for v3, which the platform serves only to an organization's sensors. Before, it looked online but fetched no job, no lookup and no scanner content. A shared sensor of an earlier release works with `SENSOR_TRANSPORT=v2`.
+- `SENSOR_TRANSPORT=grpc` or `https` on a shared sensor is an error at start.
+
+### Fixed: pairing behind a proxy, and with the wrong platform
+
+- A sensor with `SENSOR_CA_SHA256` finds the platform's private certificate authority through `SENSOR_CONTROL_PROXY`. It used a direct connection before and stayed untrusted behind a proxy.
+- A sensor that meets another platform than its command names waits before it tries again. It no longer restarts in a loop.
+
 ## [v0.44.1] — 2026-12-22
 
 ### Security: scanners no longer use configuration files of the scanned repository
