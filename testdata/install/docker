@@ -8,7 +8,16 @@ case "$1 ${2:-}" in
   'info '*)
     if has stopped; then echo 'cannot connect' >&2; exit 1; fi
     if has rootless; then echo '[name=seccomp name=rootless]'; else echo '[name=seccomp]'; fi ;;
-  'image ls') if has no-image; then :; elif has two-images; then case "$*" in *Repository*) printf '  ghcr.io/openctemio/sensor:v0.45.0  aa\n  local/sensor:dev  bb\n' ;; *) printf 'sha256:aa\nsha256:bb\n' ;; esac; elif false; then printf 'sha256:aa\nsha256:bb\n'; else printf 'sha256:aa\nsha256:aa\n'; fi ;;
+  'image ls')
+    # An image pulled by digest has no tag: Docker 29 lists it only with -a.
+    if has untagged; then case " $* " in *' -a '*) ;; *) exit 0 ;; esac; fi
+    if has no-image; then :
+    elif has two-images; then
+      case "$*" in
+        *Repository*) printf '  ghcr.io/openctemio/sensor:v0.45.0  aa\n  local/sensor:dev  bb\n' ;;
+        *) printf 'sha256:aa\nsha256:bb\n' ;;
+      esac
+    else printf 'sha256:aa\nsha256:aa\n'; fi ;;
   'image inspect') if has local-image; then echo; else echo 'ghcr.io/openctemio/sensor@sha256:dd'; fi ;;
   'container inspect') [ -e "$FAKE/container-$3" ] ;;
   'volume inspect') [ -e "$FAKE/volume-$3" ] ;;

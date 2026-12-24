@@ -361,6 +361,21 @@ func TestInstallScript_LogTextCannotSteerTheTerminal(t *testing.T) {
 	}
 }
 
+// The console's command names the image by digest, so the host has it without
+// a tag; Docker 29 leaves such an image out of a plain list. The script finds
+// it, and still asks when several builds of the release are there.
+func TestInstallScript_FindsAnImageWithoutATag(t *testing.T) {
+	h := newHost(t, pairedLog, "untagged")
+	if code, out := h.sh(installScriptFor(t)); code != 0 || !h.has("container-openctem-sensor") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	h = newHost(t, pairedLog, "untagged", "two-images")
+	code, out := h.sh(installScriptFor(t))
+	if code == 0 || h.has("container-openctem-sensor") || !strings.Contains(out, "ghcr.io/openctemio/sensor:v0.45.0  aa\n  local/sensor:dev  bb\n") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
 // Nothing typed on the command line can become shell code.
 func TestInstallScript_ValuesStayValues(t *testing.T) {
 	h := newHost(t, pairedLog)
