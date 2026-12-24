@@ -31,7 +31,19 @@ jobs:
           go-version: '1.27.5'
           cache: true
 
+      # The installer downloads cosign from GitHub; one failed download does
+      # not end a release.
       - name: Install cosign
+        id: cosign
+        continue-on-error: true
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Wait before installing cosign again
+        if: steps.cosign.outcome == 'failure'
+        run: sleep 30
+
+      - name: Install cosign (retry)
+        if: steps.cosign.outcome == 'failure'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Run GoReleaser

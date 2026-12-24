@@ -129,6 +129,25 @@ else
   echo "  exposed ports: none"
 fi
 
+# The images that run the daemon check the sensor's own health report. The
+# CI images run one scan and exit, so they have no health check.
+check=$(docker image inspect --format '{{json .Config.Healthcheck}}' "$image")
+case "$variant" in
+  default | passive | relay | full | browser)
+    case "$check" in
+      *'"/usr/local/bin/openctemio-sensor","health"'*) echo "  health check: openctemio-sensor health" ;;
+      *) fail "$image has no health check: $check" ;;
+    esac
+    rc=0
+    out=$(docker run --rm --network none "$image" health 2>&1) || rc=$?
+    case "$rc $out" in
+      "1 cannot tell: "*" does not exist. "*) ;;
+      *) fail "health in an image that never ran a sensor: exit $rc: $out" ;;
+    esac
+    ;;
+  *) [ "$check" = null ] || fail "$image has a health check, but it runs no daemon: $check" ;;
+esac
+
 for tool in $tools; do
   # shellcheck disable=SC2046 # version_args is a word list on purpose
   if out=$(docker run --rm --entrypoint "$tool" "$image" $(version_args "$tool") 2>&1); then

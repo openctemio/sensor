@@ -7,7 +7,9 @@
 # The job is a certificate transparency lookup: the platform signs it and
 # hands it out, the sensor fetches it, asks the public logs and answers. A
 # sensor can look healthy (enrolled, sending heartbeats) and still be refused
-# everything else; only a job that comes back shows that it works.
+# everything else; only a job that comes back shows that it works. At the end
+# the platform refuses the sensor's key for a while: the sensor's own health
+# check has to say so, and to recover.
 #
 # Needs docker, curl and openssl. Everything it starts carries the label
 # below and is removed at the end.
@@ -119,7 +121,31 @@ echo "   $answer"
 case "$answer" in
   "done - true "*) echo "PASS: the shared sensor did its job" ;;
   # The sensor fetched the signed job and answered it, but the public logs did
-  # not answer the sensor: not a fault of what is tested here.
-  "failed "*" true "*) echo "PASS: the shared sensor fetched and answered the job (the public logs did not: $answer)" ;;
+  # not answer the sensor in time: not a fault of what is tested here. Any
+  # other error code is one.
+  "failed timeout true "*) echo "PASS: the shared sensor fetched and answered the job (the public logs did not: $answer)" ;;
   *) fail "the lookup is '$answer': the sensor looks online but does no work" ;;
 esac
+
+echo "== the sensor's own health check"
+health() { # health <exit code> <start of the line> [flag]: waits for that answer
+  local line='' rc=0
+  for _ in $(seq 80); do
+    rc=0
+    line=$(docker exec "$name-sensor" /usr/local/bin/openctemio-sensor health ${3:+"$3"} 2>&1) || rc=$?
+    case "$rc $line" in "$1 $2"*) echo "   $line"; return ;; esac
+    sleep 3
+  done
+  fail "health ${3:-} says '$line' (exit $rc), want '$2' (exit $1)"
+}
+key="sensor_id = (select id from sensors where name = 'shared' and scope = 'instance')"
+health 0 working
+sql "update sensor_keys set status = 'revoked', revoked_at = now() where $key" >/dev/null
+health 1 "refused by the platform (http_401)"
+health 0 "refused by the platform" --live
+sql "update sensor_keys set status = 'active', revoked_at = null where $key" >/dev/null
+health 0 working
+# One line for the whole refusal, not one for every request that meets it.
+said=$(docker logs "$name-sensor" 2>&1 | grep -cE '\[connection\] the platform rejected|lookup jobs: http 401' || true)
+[ "$said" = 1 ] || fail "the refusal was logged $said times, want once"
+echo "PASS: healthy, refused, healthy"

@@ -32,8 +32,9 @@ on:
 # openctemio/sensor, issued from GitHub's OIDC token. Images are published only
 # from a release tag: the workflow refuses any other ref, and refuses to move
 # an existing version tag to a different image. The index is pushed under a
-# per-commit tag, signed and verified by digest, and only then do the release
-# and latest tags move. Verify with:
+# per-commit tag, signed and verified by digest, and only then does the version
+# tag move. The latest tags move last, together, once every variant is
+# published. Verify with:
 #
 #   cosign verify ghcr.io/openctemio/sensor:<tag> \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
@@ -312,7 +313,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The installer downloads cosign from GitHub; one failed download does
+      # not end a release.
       - name: Install cosign
+        id: cosign
+        continue-on-error: true
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Wait before installing cosign again
+        if: steps.cosign.outcome == 'failure'
+        run: sleep 30
+
+      - name: Install cosign (retry)
+        if: steps.cosign.outcome == 'failure'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # The index is first pushed under a tag unique to this commit, so its
@@ -377,19 +390,18 @@ jobs:
             --certificate-identity "https://github.com/${{ github.repository }}/.github/workflows/docker-publish.yml@refs/tags/${VERSION}" \
             > /dev/null
 
-      # Only a signed and verified digest gets the release and latest tags.
-      - name: Move the tags
+      # Only a signed and verified digest gets the version tag. The latest tags
+      # move later, all together (job latest).
+      - name: Move the version tags
         env:
           DIGEST: ${{ steps.manifest.outputs.digest }}
           VERSION: ${{ needs.prepare.outputs.version }}
           VARIANT: ${{ matrix.variant }}
-          LATEST: ${{ needs.prepare.outputs.latest_suffix }}
         run: |
-          TAGS="${VERSION}-${VARIANT} ${LATEST}-${VARIANT}"
-          # The default image is also the plain tag (sensor:v0.4.2, sensor:latest)
-          # and the standard profile (sensor:v0.4.2-standard, docs/PROFILES.md);
+          TAGS="${VERSION}-${VARIANT}"
+          # The default image is also the plain tag (sensor:v0.4.2) and the standard profile (sensor:v0.4.2-standard, docs/PROFILES.md);
           # the -default names stay for existing pulls.
-          if [ "$VARIANT" = default ]; then TAGS="$TAGS ${VERSION} ${LATEST} ${VERSION}-standard ${LATEST}-standard"; fi
+          if [ "$VARIANT" = default ]; then TAGS="$TAGS ${VERSION} ${VERSION}-standard"; fi
           for tag in $TAGS; do
             docker buildx imagetools create -t "${{ env.IMAGE_NAME }}:${tag}" "${{ env.IMAGE_NAME }}@${DIGEST}"
             got="$(docker buildx imagetools inspect "${{ env.IMAGE_NAME }}:${tag}" --format '{{json .Manifest}}' | jq -r .digest)"
@@ -403,15 +415,12 @@ jobs:
         run: |
           VERSION="${{ needs.prepare.outputs.version }}"
           VARIANT="${{ matrix.variant }}"
-          LATEST="${{ needs.prepare.outputs.latest_suffix }}"
           echo "### ${VARIANT}" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
           echo "${{ env.IMAGE_NAME }}@${{ steps.manifest.outputs.digest }} (signed)" >> $GITHUB_STEP_SUMMARY
           echo "${{ env.IMAGE_NAME }}:${VERSION}-${VARIANT}" >> $GITHUB_STEP_SUMMARY
-          echo "${{ env.IMAGE_NAME }}:${LATEST}-${VARIANT}" >> $GITHUB_STEP_SUMMARY
           if [ "$VARIANT" = default ]; then
             echo "${{ env.IMAGE_NAME }}:${VERSION}" >> $GITHUB_STEP_SUMMARY
-            echo "${{ env.IMAGE_NAME }}:${LATEST}" >> $GITHUB_STEP_SUMMARY
             echo "${{ env.IMAGE_NAME }}:${VERSION}-standard" >> $GITHUB_STEP_SUMMARY
           fi
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
@@ -445,7 +454,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The installer downloads cosign from GitHub; one failed download does
+      # not end a release.
       - name: Install cosign
+        id: cosign
+        continue-on-error: true
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Wait before installing cosign again
+        if: steps.cosign.outcome == 'failure'
+        run: sleep 30
+
+      - name: Install cosign (retry)
+        if: steps.cosign.outcome == 'failure'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Check every image, then publish the draft
@@ -456,12 +477,46 @@ jobs:
         run: bash .github/scripts/release/publish-gate.sh "$VERSION"
 
   # ============================================
+  # Move the latest tags
+  # ============================================
+  # Last, and all variants together: a release that stops half way leaves
+  # every latest tag on the release before it, never some of them on each.
+  latest:
+    name: Move the latest tags
+    runs-on: ubuntu-latest
+    needs: [prepare, publish-release]
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Move them to this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ env.IMAGE_NAME }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          LATEST: ${{ needs.prepare.outputs.latest_suffix }}
+        run: bash .github/scripts/release/move-latest.sh "$VERSION" "$LATEST"
+
+  # ============================================
   # Mirror to Docker Hub (optional)
   # ============================================
   mirror-to-dockerhub:
     name: Mirror ${{ matrix.variant }} to Docker Hub
     runs-on: ubuntu-latest
-    needs: [prepare, merge]
+    needs: [prepare, latest]
     if: needs.prepare.outputs.has_dockerhub == 'true'
     permissions:
       contents: read
@@ -475,7 +530,19 @@ jobs:
       - name: Install crane
         uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
 
+      # The installer downloads cosign from GitHub; one failed download does
+      # not end a release.
       - name: Install cosign
+        id: cosign
+        continue-on-error: true
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Wait before installing cosign again
+        if: steps.cosign.outcome == 'failure'
+        run: sleep 30
+
+      - name: Install cosign (retry)
+        if: steps.cosign.outcome == 'failure'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Login to GHCR

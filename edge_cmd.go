@@ -36,6 +36,7 @@ import (
 	"github.com/openctemio/sdk-go/pkg/mailbox"
 	"github.com/openctemio/sdk-go/pkg/mailbox/outbox"
 	"github.com/openctemio/sdk-go/pkg/sensorkit"
+	"github.com/openctemio/sdk-go/pkg/sensorkit/health"
 	"github.com/openctemio/sdk-go/pkg/tool"
 
 	"github.com/openctemio/sensor/internal/edge"
@@ -284,6 +285,12 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	done, err := edgeToolDirs(d.getenv, d.setenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "Error: the tools have no place for their settings: %v (mount a tmpfs on /tmp)\n", err)
+		return 1
+	}
+	defer done()
 	have := d.installed(ctx)
 	for _, need := range []string{"subfinder", "dnsx"} {
 		if !have[need] {
@@ -313,6 +320,8 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 		logger.Info("edge: httpx is not in this image; active checks are off")
 	}
 	loop := &edge.Loop{Edge: e, Mailbox: mb, Source: src, Stopped: lp.KillSwitchEngaged, Log: logger.Info}
+	// Only now: an edge that cannot start must not read as working.
+	reportEdgeHealth(ctx, sensorkit.ResolveStateDir(d.getenv(sensorkit.EnvStateDir)), stderr)
 	logger.Info("edge: running", "mailbox", mb.Kind, "link", e.Link().String())
 	err = loop.Run(ctx)
 	if errors.Is(err, edge.ErrRevoked) {
@@ -324,6 +333,81 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	}
 	_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
 	return 1
+}
+
+// edgeToolDirs makes sure the tools can write their settings and cache
+// directories: they do not start without one, and in a read-only container
+// the home directory is none. It sets only what is unset and not writable,
+// to a private directory that the returned function removes.
+func edgeToolDirs(getenv func(string) string, setenv func(k, v string) error) (func(), error) {
+	base := ""
+	done := func() {
+		if base != "" {
+			_ = os.RemoveAll(base)
+		}
+	}
+	for _, x := range []struct{ env, sub string }{{"XDG_CONFIG_HOME", ".config"}, {"XDG_CACHE_HOME", ".cache"}} {
+		if getenv(x.env) != "" {
+			continue
+		}
+		if home := getenv("HOME"); home != "" && dirWritable(filepath.Join(home, x.sub)) {
+			continue
+		}
+		if base == "" {
+			var err error
+			if base, err = os.MkdirTemp("", "openctem-edge-"); err != nil {
+				return func() {}, err
+			}
+		}
+		dir := filepath.Join(base, x.sub)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			done()
+			return func() {}, err
+		}
+		if err := setenv(x.env, dir); err != nil {
+			done()
+			return func() {}, err
+		}
+	}
+	return done, nil
+}
+
+// dirWritable reports whether dir can be made and written.
+func dirWritable(dir string) bool {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false
+	}
+	f, err := os.CreateTemp(dir, ".openctem-")
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return os.Remove(f.Name()) == nil
+}
+
+// edgeHealthEvery is how often a running edge renews its health report.
+const edgeHealthEvery = time.Minute
+
+// reportEdgeHealth writes the report `openctemio-sensor health` reads (the
+// image's health check) until ctx ends. An edge has no platform connection
+// and one cycle can take hours, so it says that the edge runs and no more.
+func reportEdgeHealth(ctx context.Context, dir string, stderr io.Writer) {
+	rec := health.NewRecorder(dir, func(format string, args ...any) {
+		_, _ = fmt.Fprintf(stderr, "Warning: "+format+"\n", args...)
+	})
+	rec.Set(health.Working, "", 0, edgeHealthEvery)
+	go func() {
+		t := time.NewTicker(edgeHealthEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				rec.Set(health.Working, "", 0, edgeHealthEvery)
+			}
+		}
+	}()
 }
 
 // installedRecon reports which recon tools this image has.

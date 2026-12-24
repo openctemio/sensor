@@ -213,6 +213,12 @@ func main() {
 		os.Exit(runToolsCommand(os.Args[2:], os.Stdout, os.Stderr))
 	}
 
+	// `openctemio-sensor health`: how the sensor on this host is doing, from
+	// its own report; the images' health check (sdk-go pkg/sensorkit/health).
+	if len(os.Args) > 1 && os.Args[1] == "health" {
+		os.Exit(sensorkit.HealthCommand(os.Args[2:], os.Stdout, os.Stderr, binName))
+	}
+
 	// `openctemio-sensor pair [CODE]`: interactive pairing; the sensor
 	// makes its own key and an administrator approves it (pair_cmd.go).
 	if len(os.Args) > 1 && os.Args[1] == "pair" {

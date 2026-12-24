@@ -204,6 +204,8 @@ jobs:
             image: ghcr.io/openctemio/openctem:v0.34.0@sha256:d67c51eaaa4f7e1abd53099d2f10104b33b78e6513c6e5c6b50be04d0e61bc92
           - release: v0.35.1
             image: ghcr.io/openctemio/openctem:v0.35.1@sha256:7e1cf1d6884719b3b9d500ec74e41690493d86c1ab2d07e21f76a3c973ccd5b1
+          - release: v0.36.2
+            image: ghcr.io/openctemio/openctem:v0.36.2@sha256:c1a2e1fa69616e40b53b2ddf5b068a1d460ed3941ba4a1c13cc9793f0fc94ca4
     env:
       SENSOR_BASE: ghcr.io/openctemio/sensor:v0.44.1@sha256:dd218f2f5e59aa34c7020e6159d8185b0ab80672ecf27f10c9fc874e2f7ee5a1
       PLATFORM_IMAGE: ${{ matrix.image }}

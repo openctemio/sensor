@@ -5,16 +5,22 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openctemio/contract/syncfeed"
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/mailbox"
+	"github.com/openctemio/sdk-go/pkg/sensorkit"
+	"github.com/openctemio/sdk-go/pkg/sensorkit/health"
 
 	"github.com/openctemio/sensor/internal/edge"
 	"github.com/openctemio/sensor/internal/edge/edgetest"
@@ -186,7 +192,8 @@ func TestEdgeRunPairsWithConsoleCode(t *testing.T) {
 	box := t.TempDir()
 	state := filepath.Join(t.TempDir(), "edge")
 	p := offerIn(t, box)
-	env := map[string]string{edge.EnvMailbox: "dir:" + box, edge.EnvStateDir: state, edge.EnvPairCode: p.Code, edge.EnvPair: "deny"}
+	own := t.TempDir()
+	env := map[string]string{edge.EnvMailbox: "dir:" + box, edge.EnvStateDir: state, sensorkit.EnvStateDir: own, edge.EnvPairCode: p.Code, edge.EnvPair: "deny"}
 	var out, errb bytes.Buffer
 	t.Setenv("SENSOR_LOCAL_POLICY", "")
 	if code := runEdgeCommand([]string{"run"}, &out, &errb, edgeEnv(env, false)); code != 1 || !strings.Contains(errb.String(), "not paired") {
@@ -205,6 +212,74 @@ func TestEdgeRunPairsWithConsoleCode(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(state, "sign.key")); err != nil {
 		t.Fatal(err)
 	}
+	// It stopped before it ran, so its health check must not say it works.
+	if r := health.Check(own, false); r.OK {
+		t.Fatalf("health of an edge that did not start: %+v", r)
+	}
+}
+
+// A paired edge that starts writes the report the image's health check reads.
+// It runs as its own process: a run sets the process's sandbox.
+func TestEdgeRunReportsItsHealth(t *testing.T) {
+	if os.Getenv("OPENCTEM_TEST_EDGE_RUN") == "1" {
+		d := defaultEdgeDeps
+		d.installed = func(context.Context) map[string]bool { return map[string]bool{"subfinder": true, "dnsx": true} }
+		os.Exit(runEdgeCommand([]string{"run"}, os.Stdout, os.Stderr, d))
+	}
+	box, own := t.TempDir(), t.TempDir()
+	p := offerIn(t, box)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestEdgeRunReportsItsHealth$")
+	cmd.Env = append(os.Environ(), "OPENCTEM_TEST_EDGE_RUN=1", "SENSOR_LOCAL_POLICY=", sensorkit.EnvSandbox+"=off", sensorkit.EnvSandboxNetwork+"=off",
+		edge.EnvMailbox+"=dir:"+box, edge.EnvStateDir+"="+filepath.Join(t.TempDir(), "edge"), sensorkit.EnvStateDir+"="+own, edge.EnvPairCode+"="+p.Code, edge.EnvPair+"=")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	for deadline := time.Now().Add(30 * time.Second); !health.Check(own, false).OK; time.Sleep(50 * time.Millisecond) {
+		select {
+		case err := <-done:
+			t.Fatalf("the edge ended: %v\n%s", err, out.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			<-done
+			t.Fatalf("no report: %+v\n%s", health.Check(own, false), out.String())
+		}
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("stop: %v\n%s", err, out.String())
+	}
+}
+
+// An edge cycle can take hours, so its report does not wait for one.
+func TestEdgeReportsWhileItRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		file := filepath.Join(dir, health.FileName)
+		ctx, cancel := context.WithCancel(t.Context())
+		reportEdgeHealth(ctx, dir, io.Discard)
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(edgeHealthEvery + time.Second)
+		synctest.Wait()
+		if err := os.Remove(file); err != nil {
+			t.Fatalf("no second report: %v", err)
+		}
+		cancel()
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if _, err := os.Stat(file); err == nil {
+			t.Fatal("a stopped edge still reports")
+		}
+	})
 }
 
 func TestEdgeRunRefusesPrivateTargets(t *testing.T) {
@@ -238,5 +313,51 @@ func TestEdgePairCodeFlagWarnsAboutProcessList(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), "process list") {
 		t.Fatalf("no warning about --code: %s", errb.String())
+	}
+}
+
+// A read-only container gives the tools no place for their settings, and
+// they do not start without one: the edge gives them a private directory
+// and keeps what the operator set.
+func TestEdgeToolsHaveASettingsDirectory(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	locked := t.TempDir()
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	start := func(env map[string]string) func() {
+		t.Helper()
+		done, err := edgeToolDirs(func(k string) string { return env[k] }, func(k, v string) error { env[k] = v; return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return done
+	}
+	env := map[string]string{"HOME": locked}
+	done := start(env)
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
+		st, err := os.Stat(env[k])
+		if err != nil || st.Mode().Perm() != 0o700 {
+			t.Fatalf("%s=%q: %v %v", k, env[k], st, err)
+		}
+	}
+	made := env["XDG_CONFIG_HOME"]
+	done()
+	if _, err := os.Stat(made); !os.IsNotExist(err) {
+		t.Fatalf("left behind: %v", err)
+	}
+	// The operator's own choice, and a home that can be written, stay.
+	env = map[string]string{"HOME": locked, "XDG_CONFIG_HOME": "/own/config", "XDG_CACHE_HOME": "/own/cache"}
+	start(env)()
+	if env["XDG_CONFIG_HOME"] != "/own/config" || env["XDG_CACHE_HOME"] != "/own/cache" {
+		t.Fatalf("overwritten: %v", env)
+	}
+	env = map[string]string{"HOME": t.TempDir()}
+	start(env)()
+	if len(env) != 1 {
+		t.Fatalf("a writable home was replaced: %v", env)
 	}
 }

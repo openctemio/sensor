@@ -301,6 +301,10 @@ COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifi
 COPY --from=builder --chown=65532:65532 /out/data /var/lib/openctem
 
 WORKDIR /scan
+# The sensor's own view of itself (no network). It says nothing about a
+# one-shot run or an interactive command in this image.
+HEALTHCHECK --interval=1m --timeout=10s --start-period=5m --retries=3 \
+    CMD ["/usr/local/bin/openctemio-sensor", "health"]
 ENTRYPOINT ["/usr/local/bin/openctemio-sensor"]
 CMD ["--help"]
 
@@ -379,6 +383,10 @@ ENV SENSOR_CONTENT_DIR=/var/lib/openctem/content
 USER openctem
 WORKDIR /scan
 
+# The sensor's own view of itself (no network). It says nothing about a
+# one-shot run or an interactive command in this image.
+HEALTHCHECK --interval=1m --timeout=10s --start-period=5m --retries=3 \
+    CMD ["/usr/local/bin/openctemio-sensor", "health"]
 ENTRYPOINT ["/usr/local/bin/openctemio-sensor"]
 CMD ["--help"]
 
@@ -433,6 +441,10 @@ ENV SENSOR_CONTENT_DIR=/var/lib/openctem/content
 USER 999:999
 WORKDIR /scan
 
+# The sensor's own view of itself (no network). It says nothing about a
+# one-shot run or an interactive command in this image.
+HEALTHCHECK --interval=1m --timeout=10s --start-period=5m --retries=3 \
+    CMD ["/usr/local/bin/openctemio-sensor", "health"]
 ENTRYPOINT ["/usr/local/bin/openctemio-sensor"]
 CMD ["-verbose"]
 
@@ -481,6 +493,10 @@ ENV SENSOR_CONTENT_DIR=/var/lib/openctem/content
 USER 999:999
 WORKDIR /home/openctem
 
+# The sensor's own view of itself (no network). It says nothing about a
+# one-shot run or an interactive command in this image.
+HEALTHCHECK --interval=1m --timeout=10s --start-period=5m --retries=3 \
+    CMD ["/usr/local/bin/openctemio-sensor", "health"]
 ENTRYPOINT ["/usr/local/bin/openctemio-sensor"]
 CMD ["-verbose"]
 
@@ -590,6 +606,10 @@ ENV SENSOR_SANDBOX_NETWORK=required
 
 USER 999:999
 WORKDIR /scan
+# The sensor's own view of itself (no network). It says nothing about a
+# one-shot run or an interactive command in this image.
+HEALTHCHECK --interval=1m --timeout=10s --start-period=5m --retries=3 \
+    CMD ["/usr/local/bin/openctemio-sensor", "health"]
 ENTRYPOINT ["/usr/local/bin/openctemio-sensor"]
 CMD ["-verbose"]
 
@@ -667,5 +687,9 @@ WORKDIR /scan
 # them works the same, with a deprecation warning). It needs SENSOR_API_URL
 # and says so if it is missing; with SENSOR_PAIRING_CODE (or no key at all)
 # it pairs on first start, or it uses SENSOR_API_KEY.
+# The sensor's own view of itself (no network). It says nothing about a
+# one-shot run or an interactive command in this image.
+HEALTHCHECK --interval=1m --timeout=10s --start-period=5m --retries=3 \
+    CMD ["/usr/local/bin/openctemio-sensor", "health"]
 ENTRYPOINT ["/usr/local/bin/openctemio-sensor"]
 CMD ["-verbose"]
