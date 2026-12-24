@@ -145,6 +145,7 @@ health 1 "refused by the platform (http_401)"
 health 0 "refused by the platform" --live
 sql "update sensor_keys set status = 'active', revoked_at = null where $key" >/dev/null
 health 0 working
-said=$(docker logs "$name-sensor" 2>&1 | grep -c 'the platform rejected' || true)
+# One line for the whole refusal, not one for every request that meets it.
+said=$(docker logs "$name-sensor" 2>&1 | grep -cE '\[connection\] the platform rejected|lookup jobs: http 401' || true)
 [ "$said" = 1 ] || fail "the refusal was logged $said times, want once"
 echo "PASS: healthy, refused, healthy"
