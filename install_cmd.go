@@ -150,6 +150,9 @@ func parseInstallArgs(args []string, stderr io.Writer) (plan installPlan, checkD
 		return installPlan{}, false, 2
 	}
 	if _, err := httpsec.CheckAPIBaseURL(plan.URL); err != nil {
+		if strings.HasPrefix(strings.ToLower(plan.URL), "http://") {
+			return bad("This address starts with http://. Use the platform's https address.")
+		}
 		return bad("%v", err)
 	}
 	plan.URL = strings.TrimRight(plan.URL, "/")

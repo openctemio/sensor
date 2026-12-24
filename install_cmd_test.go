@@ -111,6 +111,14 @@ func TestInstall_RefusesBadArguments(t *testing.T) {
 	}
 }
 
+// A plain http address gets one next step, not a development setting.
+func TestInstall_PlainHTTPNamesHTTPS(t *testing.T) {
+	_, _, errw := runInstall(t, installDeps{}, "http://ctem.example.com")
+	if !strings.Contains(errw, "Use the platform's https address") || strings.Contains(errw, "INSECURE") {
+		t.Fatalf("stderr %q", errw)
+	}
+}
+
 // host is a machine with a stand-in for docker.
 type host struct {
 	t   *testing.T
@@ -358,6 +366,21 @@ func TestInstallScript_LogTextCannotSteerTheTerminal(t *testing.T) {
 		if !strings.Contains(out, kept) {
 			t.Errorf("%q is not in %q", kept, out)
 		}
+	}
+}
+
+// The console's command names the image by digest, so the host has it without
+// a tag; Docker 29 leaves such an image out of a plain list. The script finds
+// it, and still asks when several builds of the release are there.
+func TestInstallScript_FindsAnImageWithoutATag(t *testing.T) {
+	h := newHost(t, pairedLog, "untagged")
+	if code, out := h.sh(installScriptFor(t)); code != 0 || !h.has("container-openctem-sensor") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	h = newHost(t, pairedLog, "untagged", "two-images")
+	code, out := h.sh(installScriptFor(t))
+	if code == 0 || h.has("container-openctem-sensor") || !strings.Contains(out, "ghcr.io/openctemio/sensor:v0.45.0  aa\n  local/sensor:dev  bb\n") {
+		t.Errorf("exit %d\n%s", code, out)
 	}
 }
 
