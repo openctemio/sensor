@@ -73,8 +73,13 @@ for case in "$@"; do
     echo "{\"protocol\":2,\"features\":[\"pairing_answer_signed\"]}" >/www/api/v2/sensor/hello
     docker run -d --name platform --network host -v /www:/www:ro "$WEB" httpd -f -p 8088 -h /www >/dev/null
     docker tag "$IMAGE" 127.0.0.1:5000/sensor:test
-    for i in 1 2 3 4 5; do docker push -q 127.0.0.1:5000/sensor:test >/dev/null 2>&1 && break; sleep 2; done
-    docker image inspect --format "{{index .RepoDigests 0}}" 127.0.0.1:5000/sensor:test | sed "s/.*@/127.0.0.1:5000\/sensor@/" >/ref
+    for i in 1 2 3 4 5; do docker push 127.0.0.1:5000/sensor:test >/push 2>&1 && break; sleep 2; done
+    # The digest the registry holds: a loaded image has one platform only, so
+    # the containerd store may push another manifest than the one it lists.
+    m=application/vnd
+    wget -S -O /dev/null --header "Accept: $m.oci.image.index.v1+json, $m.oci.image.manifest.v1+json, $m.docker.distribution.manifest.list.v2+json, $m.docker.distribution.manifest.v2+json" \
+      http://127.0.0.1:5000/v2/sensor/manifests/test 2>&1 | tr -d "\r" | sed -n "s/^ *[Dd]ocker-[Cc]ontent-[Dd]igest: */127.0.0.1:5000\/sensor@/p" >/ref
+    [ -s /ref ] || { echo "the image did not reach the test registry:"; tail -n 5 /push; exit 1; }
     docker image rm -f 127.0.0.1:5000/sensor:test "$IMAGE" >/dev/null
     docker pull -q "$(cat /ref)" >/dev/null
     ip -4 -o addr show docker0 | sed "s/.*inet \([0-9.]*\).*/\1/" >/address'
