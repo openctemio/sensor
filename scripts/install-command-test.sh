@@ -26,6 +26,7 @@ prefix="${INSTALL_TEST_PREFIX:-sensor-install-test}-$$"
 
 made=()
 work="$(mktemp -d)"
+# shellcheck disable=SC2329 # called by the trap
 finish() {
   for c in ${made[@]+"${made[@]}"}; do docker rm -fv "$c" >/dev/null 2>&1 || true; done
   rm -f "$work/images.tar" "$work/out"
