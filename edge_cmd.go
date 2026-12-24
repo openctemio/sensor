@@ -36,6 +36,7 @@ import (
 	"github.com/openctemio/sdk-go/pkg/mailbox"
 	"github.com/openctemio/sdk-go/pkg/mailbox/outbox"
 	"github.com/openctemio/sdk-go/pkg/sensorkit"
+	"github.com/openctemio/sdk-go/pkg/sensorkit/health"
 	"github.com/openctemio/sdk-go/pkg/tool"
 
 	"github.com/openctemio/sensor/internal/edge"
@@ -284,6 +285,7 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	reportEdgeHealth(ctx, sensorkit.ResolveStateDir(d.getenv(sensorkit.EnvStateDir)), stderr)
 	have := d.installed(ctx)
 	for _, need := range []string{"subfinder", "dnsx"} {
 		if !have[need] {
@@ -324,6 +326,31 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	}
 	_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
 	return 1
+}
+
+// edgeHealthEvery is how often a running edge renews its health report.
+const edgeHealthEvery = time.Minute
+
+// reportEdgeHealth writes the report `openctemio-sensor health` reads (the
+// image's health check) until ctx ends. An edge has no platform connection
+// and one cycle can take hours, so it says that the edge runs and no more.
+func reportEdgeHealth(ctx context.Context, dir string, stderr io.Writer) {
+	rec := health.NewRecorder(dir, func(format string, args ...any) {
+		_, _ = fmt.Fprintf(stderr, "Warning: "+format+"\n", args...)
+	})
+	rec.Set(health.Working, "", 0, edgeHealthEvery)
+	go func() {
+		t := time.NewTicker(edgeHealthEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				rec.Set(health.Working, "", 0, edgeHealthEvery)
+			}
+		}
+	}()
 }
 
 // installedRecon reports which recon tools this image has.

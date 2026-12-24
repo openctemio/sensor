@@ -5,16 +5,20 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openctemio/contract/syncfeed"
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/mailbox"
+	"github.com/openctemio/sdk-go/pkg/sensorkit"
+	"github.com/openctemio/sdk-go/pkg/sensorkit/health"
 
 	"github.com/openctemio/sensor/internal/edge"
 	"github.com/openctemio/sensor/internal/edge/edgetest"
@@ -186,7 +190,8 @@ func TestEdgeRunPairsWithConsoleCode(t *testing.T) {
 	box := t.TempDir()
 	state := filepath.Join(t.TempDir(), "edge")
 	p := offerIn(t, box)
-	env := map[string]string{edge.EnvMailbox: "dir:" + box, edge.EnvStateDir: state, edge.EnvPairCode: p.Code, edge.EnvPair: "deny"}
+	own := t.TempDir()
+	env := map[string]string{edge.EnvMailbox: "dir:" + box, edge.EnvStateDir: state, sensorkit.EnvStateDir: own, edge.EnvPairCode: p.Code, edge.EnvPair: "deny"}
 	var out, errb bytes.Buffer
 	t.Setenv("SENSOR_LOCAL_POLICY", "")
 	if code := runEdgeCommand([]string{"run"}, &out, &errb, edgeEnv(env, false)); code != 1 || !strings.Contains(errb.String(), "not paired") {
@@ -205,6 +210,34 @@ func TestEdgeRunPairsWithConsoleCode(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(state, "sign.key")); err != nil {
 		t.Fatal(err)
 	}
+	// The image's health check is the same for an edge: the edge reports too.
+	if r := health.Check(own, false); !r.OK || r.Line != "working" {
+		t.Fatalf("health of a running edge: %+v", r)
+	}
+}
+
+// An edge cycle can take hours, so its report does not wait for one.
+func TestEdgeReportsWhileItRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		file := filepath.Join(dir, health.FileName)
+		ctx, cancel := context.WithCancel(t.Context())
+		reportEdgeHealth(ctx, dir, io.Discard)
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(edgeHealthEvery + time.Second)
+		synctest.Wait()
+		if err := os.Remove(file); err != nil {
+			t.Fatalf("no second report: %v", err)
+		}
+		cancel()
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if _, err := os.Stat(file); err == nil {
+			t.Fatal("a stopped edge still reports")
+		}
+	})
 }
 
 func TestEdgeRunRefusesPrivateTargets(t *testing.T) {

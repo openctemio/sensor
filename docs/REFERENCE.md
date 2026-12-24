@@ -1116,6 +1116,10 @@ Docker health check, so `docker ps` shows `healthy` or `unhealthy`. Docker does
 not restart an unhealthy container by itself. Pass `--no-healthcheck` for a
 one-shot scan in such an image. The CI images have no health check.
 
+An edge (`edge run`) is `working` while it runs. It has no platform connection,
+so `health` cannot tell whether its results arrive; `edge status` and the
+console can.
+
 For a Kubernetes liveness probe use only `health --live`. It fails for a
 sensor that stopped reporting and for nothing else (not for a missing report,
 which plain `health` never calls healthy), so an outage of the
