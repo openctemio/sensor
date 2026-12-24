@@ -1074,11 +1074,11 @@ directory (`RETRY_DIR`, default `~/.openctem/retry-queue`) are imported once.
 The daemon checks its key with its first heartbeat. When the platform rejects
 it (HTTP 401/403: the key is wrong, revoked, expired or regenerated, or the
 sensor was deleted), the daemon **stays up**: it stops polling for jobs and
-checks again after 30 s, doubling to at most 10 min. It says so once,
-without `-verbose`:
+checks again after 30 s, doubling to at most 10 min. It says so when
+it starts and once a day while it lasts, without `-verbose`:
 
 ```
-[connection] the platform rejected the API key (HTTP 401, key rda_5d22…): ... Create or regenerate a key under Settings → Sensors, set SENSOR_API_KEY to it and restart the sensor. Not polling for jobs; checking again in 30s, then less often, at least every 10m0s. This is said once
+[connection] the platform rejected the API key (HTTP 401, key rda_5d22…): ... Create or regenerate a key under Settings → Sensors, set SENSOR_API_KEY to it and restart the sensor. Not polling for jobs; checking again in 30s, then less often, at least every 10m0s. While it lasts this is said once a day
 ```
 
 It carries on by itself once the key is accepted again, for example after
@@ -1105,7 +1105,7 @@ opens no port.
 
 | It says | Exit code | What to do |
 |---|---|---|
-| `starting`, `waiting for approval`, `working` | 0 | Nothing. A sensor paused in the console is `working` |
+| `starting`, `waiting for approval`, `working` | 0 | Nothing. A sensor paused in the console is `working`, and so is a disabled one: the platform answers both the same way |
 | `platform not reached since ...` | 0 for 5 minutes, and for as long as a job runs; then 1 | Check the network and the platform. A restart does not help |
 | `refused by the platform (...) since ...` | 1 | The key was revoked, or the enrollment token was refused: the log says which. A restart does not help |
 | `no report for ...: the sensor hangs or has stopped` | 1 | Restart the sensor |
@@ -1117,7 +1117,8 @@ not restart an unhealthy container by itself. Pass `--no-healthcheck` for a
 one-shot scan in such an image. The CI images have no health check.
 
 For a Kubernetes liveness probe use only `health --live`. It fails for a
-sensor that stopped reporting and for nothing else, so an outage of the
+sensor that stopped reporting and for nothing else (not for a missing report,
+which plain `health` never calls healthy), so an outage of the
 platform or a revoked key does not restart the pod and its running jobs:
 
 ```yaml
