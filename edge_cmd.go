@@ -285,7 +285,6 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	reportEdgeHealth(ctx, sensorkit.ResolveStateDir(d.getenv(sensorkit.EnvStateDir)), stderr)
 	have := d.installed(ctx)
 	for _, need := range []string{"subfinder", "dnsx"} {
 		if !have[need] {
@@ -315,6 +314,8 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 		logger.Info("edge: httpx is not in this image; active checks are off")
 	}
 	loop := &edge.Loop{Edge: e, Mailbox: mb, Source: src, Stopped: lp.KillSwitchEngaged, Log: logger.Info}
+	// Only now: an edge that cannot start must not read as working.
+	reportEdgeHealth(ctx, sensorkit.ResolveStateDir(d.getenv(sensorkit.EnvStateDir)), stderr)
 	logger.Info("edge: running", "mailbox", mb.Kind, "link", e.Link().String())
 	err = loop.Run(ctx)
 	if errors.Is(err, edge.ErrRevoked) {

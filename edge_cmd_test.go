@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -210,9 +212,49 @@ func TestEdgeRunPairsWithConsoleCode(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(state, "sign.key")); err != nil {
 		t.Fatal(err)
 	}
-	// The image's health check is the same for an edge: the edge reports too.
-	if r := health.Check(own, false); !r.OK || r.Line != "working" {
-		t.Fatalf("health of a running edge: %+v", r)
+	// It stopped before it ran, so its health check must not say it works.
+	if r := health.Check(own, false); r.OK {
+		t.Fatalf("health of an edge that did not start: %+v", r)
+	}
+}
+
+// A paired edge that starts writes the report the image's health check reads.
+// It runs as its own process: a run sets the process's sandbox.
+func TestEdgeRunReportsItsHealth(t *testing.T) {
+	if os.Getenv("OPENCTEM_TEST_EDGE_RUN") == "1" {
+		d := defaultEdgeDeps
+		d.installed = func(context.Context) map[string]bool { return map[string]bool{"subfinder": true, "dnsx": true} }
+		os.Exit(runEdgeCommand([]string{"run"}, os.Stdout, os.Stderr, d))
+	}
+	box, own := t.TempDir(), t.TempDir()
+	p := offerIn(t, box)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestEdgeRunReportsItsHealth$")
+	cmd.Env = append(os.Environ(), "OPENCTEM_TEST_EDGE_RUN=1", "SENSOR_LOCAL_POLICY=", sensorkit.EnvSandbox+"=off", sensorkit.EnvSandboxNetwork+"=off",
+		edge.EnvMailbox+"=dir:"+box, edge.EnvStateDir+"="+filepath.Join(t.TempDir(), "edge"), sensorkit.EnvStateDir+"="+own, edge.EnvPairCode+"="+p.Code, edge.EnvPair+"=")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	for deadline := time.Now().Add(30 * time.Second); !health.Check(own, false).OK; time.Sleep(50 * time.Millisecond) {
+		select {
+		case err := <-done:
+			t.Fatalf("the edge ended: %v\n%s", err, out.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			<-done
+			t.Fatalf("no report: %+v\n%s", health.Check(own, false), out.String())
+		}
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("stop: %v\n%s", err, out.String())
 	}
 }
 
