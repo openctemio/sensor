@@ -1118,7 +1118,9 @@ one-shot scan in such an image. The CI images have no health check.
 
 An edge (`edge run`) is `working` while it runs. It has no platform connection,
 so `health` cannot tell whether its results arrive; `edge status` and the
-console can.
+console can. The report comes from a timer beside the work, because one cycle
+can take hours: it shows an edge that stopped or froze, not one that is stuck
+inside a cycle.
 
 For a Kubernetes liveness probe use only `health --live`. It fails for a
 sensor that stopped reporting and for nothing else (not for a missing report,
