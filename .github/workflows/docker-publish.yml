@@ -312,7 +312,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The installer downloads cosign from GitHub; one failed download does
+      # not end a release.
       - name: Install cosign
+        id: cosign
+        continue-on-error: true
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Wait before installing cosign again
+        if: steps.cosign.outcome == 'failure'
+        run: sleep 30
+
+      - name: Install cosign (retry)
+        if: steps.cosign.outcome == 'failure'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # The index is first pushed under a tag unique to this commit, so its
@@ -445,7 +457,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The installer downloads cosign from GitHub; one failed download does
+      # not end a release.
       - name: Install cosign
+        id: cosign
+        continue-on-error: true
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Wait before installing cosign again
+        if: steps.cosign.outcome == 'failure'
+        run: sleep 30
+
+      - name: Install cosign (retry)
+        if: steps.cosign.outcome == 'failure'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Check every image, then publish the draft
@@ -475,7 +499,19 @@ jobs:
       - name: Install crane
         uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
 
+      # The installer downloads cosign from GitHub; one failed download does
+      # not end a release.
       - name: Install cosign
+        id: cosign
+        continue-on-error: true
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Wait before installing cosign again
+        if: steps.cosign.outcome == 'failure'
+        run: sleep 30
+
+      - name: Install cosign (retry)
+        if: steps.cosign.outcome == 'failure'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Login to GHCR
