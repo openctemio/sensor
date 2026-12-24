@@ -315,3 +315,49 @@ func TestEdgePairCodeFlagWarnsAboutProcessList(t *testing.T) {
 		t.Fatalf("no warning about --code: %s", errb.String())
 	}
 }
+
+// A read-only container gives the tools no place for their settings, and
+// they do not start without one: the edge gives them a private directory
+// and keeps what the operator set.
+func TestEdgeToolsHaveASettingsDirectory(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	locked := t.TempDir()
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	start := func(env map[string]string) func() {
+		t.Helper()
+		done, err := edgeToolDirs(func(k string) string { return env[k] }, func(k, v string) error { env[k] = v; return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return done
+	}
+	env := map[string]string{"HOME": locked}
+	done := start(env)
+	for _, k := range []string{"XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
+		st, err := os.Stat(env[k])
+		if err != nil || st.Mode().Perm() != 0o700 {
+			t.Fatalf("%s=%q: %v %v", k, env[k], st, err)
+		}
+	}
+	made := env["XDG_CONFIG_HOME"]
+	done()
+	if _, err := os.Stat(made); !os.IsNotExist(err) {
+		t.Fatalf("left behind: %v", err)
+	}
+	// The operator's own choice, and a home that can be written, stay.
+	env = map[string]string{"HOME": locked, "XDG_CONFIG_HOME": "/own/config", "XDG_CACHE_HOME": "/own/cache"}
+	start(env)()
+	if env["XDG_CONFIG_HOME"] != "/own/config" || env["XDG_CACHE_HOME"] != "/own/cache" {
+		t.Fatalf("overwritten: %v", env)
+	}
+	env = map[string]string{"HOME": t.TempDir()}
+	start(env)()
+	if len(env) != 1 {
+		t.Fatalf("a writable home was replaced: %v", env)
+	}
+}

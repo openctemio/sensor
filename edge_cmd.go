@@ -285,6 +285,12 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	done, err := edgeToolDirs(d.getenv, d.setenv)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "Error: the tools have no place for their settings: %v (mount a tmpfs on /tmp)\n", err)
+		return 1
+	}
+	defer done()
 	have := d.installed(ctx)
 	for _, need := range []string{"subfinder", "dnsx"} {
 		if !have[need] {
@@ -327,6 +333,56 @@ func runEdgeRun(args []string, stdout, stderr io.Writer, d edgeDeps) int {
 	}
 	_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)
 	return 1
+}
+
+// edgeToolDirs makes sure the tools can write their settings and cache
+// directories: they do not start without one, and in a read-only container
+// the home directory is none. It sets only what is unset and not writable,
+// to a private directory that the returned function removes.
+func edgeToolDirs(getenv func(string) string, setenv func(k, v string) error) (func(), error) {
+	base := ""
+	done := func() {
+		if base != "" {
+			_ = os.RemoveAll(base)
+		}
+	}
+	for _, x := range []struct{ env, sub string }{{"XDG_CONFIG_HOME", ".config"}, {"XDG_CACHE_HOME", ".cache"}} {
+		if getenv(x.env) != "" {
+			continue
+		}
+		if home := getenv("HOME"); home != "" && dirWritable(filepath.Join(home, x.sub)) {
+			continue
+		}
+		if base == "" {
+			var err error
+			if base, err = os.MkdirTemp("", "openctem-edge-"); err != nil {
+				return func() {}, err
+			}
+		}
+		dir := filepath.Join(base, x.sub)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			done()
+			return func() {}, err
+		}
+		if err := setenv(x.env, dir); err != nil {
+			done()
+			return func() {}, err
+		}
+	}
+	return done, nil
+}
+
+// dirWritable reports whether dir can be made and written.
+func dirWritable(dir string) bool {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false
+	}
+	f, err := os.CreateTemp(dir, ".openctem-")
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return os.Remove(f.Name()) == nil
 }
 
 // edgeHealthEvery is how often a running edge renews its health report.
