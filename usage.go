@@ -12,6 +12,7 @@ func mainUsage(w io.Writer) {
   %[1]s [flags]                 the daemon (default), or one scan with -tool/-target/-push/-json/-output
   %[1]s install URL [flags]     print the script that installs this image on its host (pipe it to sh)
   %[1]s pair [flags] [CODE]     pair this sensor with the platform
+  %[1]s health [--live]         print how the sensor on this host is doing; exit code 0 when healthy
   %[1]s policy <command> ...    validate, explain or install the sensor-local policy
   %[1]s tools manifests [--json]
                                       print the tool-contract manifests this sensor enforces

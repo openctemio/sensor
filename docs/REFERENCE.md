@@ -1074,11 +1074,11 @@ directory (`RETRY_DIR`, default `~/.openctem/retry-queue`) are imported once.
 The daemon checks its key with its first heartbeat. When the platform rejects
 it (HTTP 401/403: the key is wrong, revoked, expired or regenerated, or the
 sensor was deleted), the daemon **stays up**: it stops polling for jobs and
-checks again after 30 s, doubling to at most 10 min. It logs one line per
-attempt, without `-verbose`:
+checks again after 30 s, doubling to at most 10 min. It says so once,
+without `-verbose`:
 
 ```
-[connection] the platform rejected the API key (HTTP 401, key rda_5d22…): ... Create or regenerate a key under Settings → Sensors, set SENSOR_API_KEY to it and restart the sensor. Not polling for jobs; next check in 30s (attempt 1)
+[connection] the platform rejected the API key (HTTP 401, key rda_5d22…): ... Create or regenerate a key under Settings → Sensors, set SENSOR_API_KEY to it and restart the sensor. Not polling for jobs; checking again in 30s, then less often, at least every 10m0s. This is said once
 ```
 
 It carries on by itself once the key is accepted again, for example after
@@ -1095,6 +1095,39 @@ Restart policy: the daemon no longer exits on a rejected key, so
 `restart: unless-stopped` / Kubernetes `restartPolicy: Always` cannot turn
 it into a restart loop. Don't treat exit code 78 as transient in wrappers
 that retry one-shot runs.
+
+## Is this sensor healthy?
+
+`openctemio-sensor health` prints one line about the sensor on this host and
+sets the exit code. It reads the report the running sensor writes to
+`/var/lib/openctem/state/health.json` on every heartbeat, contacts nothing and
+opens no port.
+
+| It says | Exit code | What to do |
+|---|---|---|
+| `starting`, `waiting for approval`, `working` | 0 | Nothing. A sensor paused in the console is `working` |
+| `platform not reached since ...` | 0 for 5 minutes, and for as long as a job runs; then 1 | Check the network and the platform. A restart does not help |
+| `refused by the platform (...) since ...` | 1 | The key was revoked, or the enrollment token was refused: the log says which. A restart does not help |
+| `no report for ...: the sensor hangs or has stopped` | 1 | Restart the sensor |
+| `cannot tell: ...` | 1 | No report yet, another state folder (`-state-dir`), or one the sensor cannot write to: it warns once in its log and goes on |
+
+The images `default`, `full`, `browser`, `passive` and `relay` run it as their
+Docker health check, so `docker ps` shows `healthy` or `unhealthy`. Docker does
+not restart an unhealthy container by itself. Pass `--no-healthcheck` for a
+one-shot scan in such an image. The CI images have no health check.
+
+For a Kubernetes liveness probe use only `health --live`. It fails for a
+sensor that stopped reporting and for nothing else, so an outage of the
+platform or a revoked key does not restart the pod and its running jobs:
+
+```yaml
+livenessProbe:
+  exec: {command: [/usr/local/bin/openctemio-sensor, health, --live]}
+  initialDelaySeconds: 60
+  periodSeconds: 60
+  timeoutSeconds: 10
+  failureThreshold: 3
+```
 
 ## Setup & health (config report)
 
