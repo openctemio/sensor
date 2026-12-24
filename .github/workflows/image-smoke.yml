@@ -13,6 +13,9 @@ on:
       - 'Dockerfile*'
       - 'docker/**'
       - 'scripts/image-smoke-test.sh'
+      - 'scripts/install-command-test.sh'
+      - 'install/**'
+      - 'install_*.go'
       - 'scripts/nuclei-templates-bake.sh'
       - 'scripts/ci-mirror-contexts.sh'
       - 'internal/content/**'
@@ -110,6 +113,12 @@ jobs:
 
       - name: Smoke test
         run: scripts/image-smoke-test.sh "${{ matrix.variant }}" "sensor-smoke:${{ matrix.variant }}"
+
+      # The console's one-line command, on a Docker daemon of each version and
+      # image store (each in a throwaway container of its own).
+      - name: One-line install command
+        if: matrix.variant == 'default'
+        run: scripts/install-command-test.sh "sensor-smoke:default"
 
       # The browser image: the screenshot tool's tests against a real
       # Chromium with its own sandbox on, under the sensor's seccomp profile,

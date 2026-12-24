@@ -33,8 +33,15 @@ finish() {
 }
 trap finish EXIT
 
+pull() { # an image from a registry; an outage of a minute does not fail the test
+  for wait in 0 10 30 60; do
+    sleep "$wait"
+    docker pull -q "$1" >/dev/null && return 0
+  done
+  return 1
+}
 for i in "$REGISTRY_IMAGE" "$WEB_IMAGE"; do
-  docker image inspect "$i" >/dev/null 2>&1 || docker pull -q "$i" >/dev/null
+  docker image inspect "$i" >/dev/null 2>&1 || pull "$i"
 done
 docker save -o "$work/images.tar" "$image" "$REGISTRY_IMAGE" "$WEB_IMAGE"
 
@@ -48,6 +55,7 @@ for case in "$@"; do
   esac
   host="$prefix-$version-$store"
   made+=("$host")
+  pull "docker:$version-dind"
   # Privileged for the nested daemon of this throwaway container only.
   docker run -d --name "$host" --privileged -e DOCKER_TLS_CERTDIR= -v /var/lib/docker "docker:$version-dind" "${flags[@]}" >/dev/null
   for _ in $(seq 60); do docker exec "$host" docker info >/dev/null 2>&1 && break; sleep 1; done

@@ -23,11 +23,12 @@ fail() { undo; die "$@"; }
 find_image() {
   image=''
   [ -z "$image" ] || return 0
-  ids=$(docker image ls --no-trunc --quiet --filter 'label=io.openctem.sensor.version=v0.45.0' --filter 'label=io.openctem.sensor.profile=standard' | sort -u)
+  # -a: pulled by digest it has no tag, and Docker 29 lists it only then.
+  ids=$(docker image ls -a --no-trunc --quiet --filter 'label=io.openctem.sensor.version=v0.45.0' --filter 'label=io.openctem.sensor.profile=standard' | sort -u)
   case "$ids" in
     '') die 'Docker no longer has the image this command came from. Run the command again.' ;;
     *[!a-z0-9:]*) die "This host has several builds of this sensor release:
-$(docker image ls --filter 'label=io.openctem.sensor.version=v0.45.0' --filter 'label=io.openctem.sensor.profile=standard' --format '  {{.Repository}}:{{.Tag}}  {{.ID}}')
+$(docker image ls -a --filter 'label=io.openctem.sensor.version=v0.45.0' --filter 'label=io.openctem.sensor.profile=standard' --format '  {{.Repository}}:{{.Tag}}  {{.ID}}')
 Run the command again and name the right one after the address, such as --image ID." ;;
   esac
   image=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ids" | sed -n 1p)

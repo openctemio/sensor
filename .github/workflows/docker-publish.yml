@@ -235,6 +235,12 @@ jobs:
           EXPECT_VERSION: ${{ needs.prepare.outputs.version }}
         run: scripts/image-smoke-test.sh "${{ matrix.variant }}" "sensor-smoke:${{ matrix.variant }}"
 
+      # The console's one-line command, on a Docker daemon of each version and
+      # image store (each in a throwaway container of its own).
+      - name: One-line install command
+        if: matrix.variant == 'default' && matrix.arch == 'amd64'
+        run: scripts/install-command-test.sh "sensor-smoke:default"
+
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

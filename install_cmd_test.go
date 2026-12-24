@@ -111,6 +111,14 @@ func TestInstall_RefusesBadArguments(t *testing.T) {
 	}
 }
 
+// A plain http address gets one next step, not a development setting.
+func TestInstall_PlainHTTPNamesHTTPS(t *testing.T) {
+	_, _, errw := runInstall(t, installDeps{}, "http://ctem.example.com")
+	if !strings.Contains(errw, "Use the platform's https address") || strings.Contains(errw, "INSECURE") {
+		t.Fatalf("stderr %q", errw)
+	}
+}
+
 // host is a machine with a stand-in for docker.
 type host struct {
 	t   *testing.T
