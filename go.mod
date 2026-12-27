@@ -8,9 +8,9 @@ require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/openctemio/contract v1.6.1-0.20261222150824-49b7b86633b2
 	github.com/openctemio/contract/syncfeed v0.0.0-20261203050518-76aa4b6c7dc4
-	github.com/openctemio/ctis/v2 v2.0.5
+	github.com/openctemio/ctis/v2 v2.0.6
 	github.com/openctemio/sdk-go v0.56.0
-	github.com/praetorian-inc/nerva v1.94.2
+	github.com/praetorian-inc/nerva v1.94.7
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/time v0.16.0
