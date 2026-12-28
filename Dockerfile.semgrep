@@ -49,20 +49,21 @@ ARG PIP_VERSION
 
 # Hash-locked with its whole dependency set in docker/semgrep-requirements.txt (see
 # the main Dockerfile: semgrep 1.93.0 broke on setuptools >= 81).
-ARG SEMGREP_VERSION=1.179.0
+ARG SEMGREP_VERSION=1.190.0
 
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
 
-COPY docker/pip-requirements.txt docker/semgrep-requirements.txt /tmp/
+COPY docker/pip-requirements.txt docker/semgrep-requirements.txt docker/semgrep-pip-check.sh /tmp/
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --require-hashes --no-deps -r /tmp/pip-requirements.txt \
     && pip --version | grep -q "^pip ${PIP_VERSION} " \
     && pip install --require-hashes --no-deps -r /tmp/semgrep-requirements.txt \
+    && sh /tmp/semgrep-pip-check.sh \
     && semgrep --version | grep -qx "${SEMGREP_VERSION}" \
-    && rm -f /tmp/pip-requirements.txt /tmp/semgrep-requirements.txt
+    && rm -f /tmp/pip-requirements.txt /tmp/semgrep-requirements.txt /tmp/semgrep-pip-check.sh
 
 # -----------------------------------------------------------------------------
 # Final: Sensor + Semgrep

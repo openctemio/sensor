@@ -31,6 +31,21 @@ jobs:
       - name: Changelog fragments and conflict markers
         run: python3 .github/scripts/release/changelog-fragments.py check
 
+  # The hash-locked semgrep set holds its overrides, and the pip check of the
+  # image build accepts only the known mismatch.
+  semgrep-lock:
+    name: Semgrep lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck docker/semgrep-pip-check.sh scripts/check-semgrep-lock.sh scripts/lock-semgrep.sh scripts/semgrep-lock-test.sh
+      - name: Tests of the lock checks
+        run: bash scripts/semgrep-lock-test.sh
+
   # The install guides (scripts/install-guides.txt) pin the current release,
   # and the several-sensors Compose directory validates with two sensors
   # added by its own script. Settings and flags the guides name are checked

@@ -90,10 +90,10 @@ ARG PIP_VERSION
 
 ARG TARGETARCH
 # semgrep and its whole dependency set are hash-locked in docker/semgrep-requirements.txt
-# (bump both together). semgrep 1.93.0 pulled opentelemetry-instrumentation
+# (written by scripts/lock-semgrep.sh). semgrep 1.93.0 pulled opentelemetry-instrumentation
 # 0.46b0, which imports pkg_resources; setuptools >= 81 removed it, so
 # `semgrep` died with ModuleNotFoundError in every published image.
-ARG SEMGREP_VERSION=1.179.0
+ARG SEMGREP_VERSION=1.190.0
 # Betterleaks (gitleaks' successor) v1.x: v2 changes the JSON report the
 # sensor parses. The archive SHA-256 per architecture is pinned here (from the
 # release's checksums.txt, itself signed: checksums.txt.sigstore.json); bump
@@ -116,13 +116,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Install semgrep against the pinned dependency set, then prove it runs: a
 # broken install fails the build instead of shipping an image whose sensor
 # silently skips semgrep.
-COPY docker/pip-requirements.txt docker/semgrep-requirements.txt /tmp/
+COPY docker/pip-requirements.txt docker/semgrep-requirements.txt docker/semgrep-pip-check.sh /tmp/
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --require-hashes --no-deps -r /tmp/pip-requirements.txt \
     && pip --version | grep -q "^pip ${PIP_VERSION} " \
     && pip install --require-hashes --no-deps -r /tmp/semgrep-requirements.txt \
+    && sh /tmp/semgrep-pip-check.sh \
     && semgrep --version | grep -qx "${SEMGREP_VERSION}" \
-    && rm -f /tmp/pip-requirements.txt /tmp/semgrep-requirements.txt
+    && rm -f /tmp/pip-requirements.txt /tmp/semgrep-requirements.txt /tmp/semgrep-pip-check.sh
 
 # Download betterleaks and trivy with SHA-256 verification.
 #
