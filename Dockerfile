@@ -93,7 +93,7 @@ ARG TARGETARCH
 # (bump both together). semgrep 1.93.0 pulled opentelemetry-instrumentation
 # 0.46b0, which imports pkg_resources; setuptools >= 81 removed it, so
 # `semgrep` died with ModuleNotFoundError in every published image.
-ARG SEMGREP_VERSION=1.179.0
+ARG SEMGREP_VERSION=1.190.0
 # Betterleaks (gitleaks' successor) v1.x: v2 changes the JSON report the
 # sensor parses. The archive SHA-256 per architecture is pinned here (from the
 # release's checksums.txt, itself signed: checksums.txt.sigstore.json); bump
@@ -121,6 +121,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --require-hashes --no-deps -r /tmp/pip-requirements.txt \
     && pip --version | grep -q "^pip ${PIP_VERSION} " \
     && pip install --require-hashes --no-deps -r /tmp/semgrep-requirements.txt \
+    && pip check \
     && semgrep --version | grep -qx "${SEMGREP_VERSION}" \
     && rm -f /tmp/pip-requirements.txt /tmp/semgrep-requirements.txt
 

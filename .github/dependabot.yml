@@ -55,6 +55,19 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
+  # docker/*requirements.txt: only pip itself is bumped by Dependabot.
+  # semgrep-requirements.txt is semgrep's whole dependency set, locked as one;
+  # a bump of one package breaks semgrep's own requirements. It is re-locked by
+  # hand (see the header of the file). "allow" covers security updates too; the
+  # alerts still show. The limit of 0 keeps version updates off.
+  - package-ecosystem: "pip"
+    directory: "/docker"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    allow:
+      - dependency-name: "pip"
+
   # Docker base-image updates are intentionally NOT managed by Dependabot.
   # Across the five Dockerfiles every external base image is on public.ecr.aws
   # (ECR Public), to avoid Docker Hub pull rate limits in CI — the one exception
