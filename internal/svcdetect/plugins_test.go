@@ -49,15 +49,25 @@ const nervaModule = "github.com/praetorian-inc/nerva"
 // result, and a new TCPTLS/mongodb plugin runs the same handshake over the
 // TLS connection it is given (no dial, no credentials, listDatabases still
 // Misconfigs only). It is allowed like TCPTLS/redis.
+//
+// v1.94.7 re-audit: with Misconfigs and Deep false nothing new is sent and no
+// new connection is opened. CheckTLS and ProbeTLSMisconfigs, reached only from
+// Misconfigs branches, also probe post-quantum key exchange (the new
+// tlscheck_pqc.go: TLS handshakes over the given dialer, no application data,
+// no init). mongodb over TLS calls CheckTLS, and smtp (STARTTLS) and mssql
+// retry or re-dial TLS, all under Misconfigs. pkg/plugins gains
+// Target.DialUDP and FollowupUDP (falls back to net.DialTimeout); no linked
+// plugin calls it.
 var auditedSources = map[string]string{
-	"pkg/plugins/finding_catalog.go":              "b159be10821a221080ea8b9b5cbb5cb243baf71a2ef5ab9ca139b6e65e38aaf8",
+	"pkg/plugins/finding_catalog.go":              "33345b124ed0c8b1d09ffb073511abb0e42a35374c920796644dbed23edf6939",
 	"pkg/plugins/plugins.go":                      "3bfb9216313aaf4c76a3032eab1e5a7fc9681e8a44eb262c27edb4aa1938e36e",
 	"pkg/plugins/redirect.go":                     "958b790be686b5c274d1c6cabd5855dd499992c3f4b93061f05e0f6168183e58",
 	"pkg/plugins/remote_access.go":                "d1f375f50a6234eae8080527ac952dea5c3cf9acee7767978d995e31cd132d52",
-	"pkg/plugins/tlscheck_ciphers.go":             "f4aa2c74538e388f9f84ac9a0642563da59a1d26b48256b033fecc4c2d25c2dc",
-	"pkg/plugins/tlscheck.go":                     "89b45857ecc5a48d84fba3878c3ff62a15a3af32461dd2b934c536559a8c0f12",
-	"pkg/plugins/tlscheck_versions.go":            "cbc997da223c76a71510a21cdf4bfa48aed2195f284f4a0512874760c7a34630",
-	"pkg/plugins/types.go":                        "e24d5d86923264a37aced51ce1f1b38ff2b43042a78ceab49ce40bd83acbb3e1",
+	"pkg/plugins/tlscheck_ciphers.go":             "20d81822a56b861ea611c93bd09a3789991f5e0d1115f2e1a52fdf5bb534467d",
+	"pkg/plugins/tlscheck.go":                     "8961476f21261ccbab345d3233ced19949abb3f99eef372a6f00065318ff4c6f",
+	"pkg/plugins/tlscheck_pqc.go":                 "68576f8cd751e10bf9be96d41afa85b47e2cffbffb2231f135d9da991840a78e",
+	"pkg/plugins/tlscheck_versions.go":            "a2f566537c2a95db2dd2ce65273e59db5685ce9179ef9816ec8352010297e303",
+	"pkg/plugins/types.go":                        "8b100d457b6e1af8365e81f094e1ca060c0861ba9bd9b1f53c008a005b055e54",
 	"pkg/plugins/oseol/assessment.go":             "6d2ccb225097c171ff5b2be5841869ec73b009fde99296347484a137383b0793",
 	"pkg/plugins/oseol/enrich.go":                 "34edb3a3fb45931172db593a31012dbb45f5b516775c9914e8c00e30aa1d9105",
 	"pkg/plugins/oseol/identify.go":               "5509a910986e1e69e1886a7227a0b36e924712ec02347dd5fd80434c61457b47",
@@ -72,14 +82,14 @@ var auditedSources = map[string]string{
 	"pkg/plugins/services/ftp/ftp.go":             "af7d9447d19472edcfdcddbb83745bb65bc0c4e1e4d94a235969b00855f74c6c",
 	"pkg/plugins/services/imap/imap.go":           "03c6a6104ca7b6b62435c81c9ae093f30603387ea481191a4c2de788bf9edd07",
 	"pkg/plugins/services/memcached/memcached.go": "3eed9421ea883ba078c91078e17284ae2cc533795602bad99ffa7be578eec8e7",
-	"pkg/plugins/services/mongodb/mongodb.go":     "65caabf0f0a2615d61531289432b57fdf283934e0dc5ccb7ea6c0e54881e0b06",
-	"pkg/plugins/services/mssql/mssql.go":         "54587aa33ab027c49b24d8194b5bbfcfde6535f6db8fa61356ad8137b5809b67",
+	"pkg/plugins/services/mongodb/mongodb.go":     "0358cba7ea460e673c0bf1d67b6803ffd6ee3753e507db3831aab6617b2bdc6f",
+	"pkg/plugins/services/mssql/mssql.go":         "dae0942f397bf63ce62c9a9a72ff4e13212a01554abc25ae527d181817400675",
 	"pkg/plugins/services/mysql/mysql.go":         "dcd9edd93b78d6a8df34dbf6c9aedeb4afea878c7d8e3569168c3dcd37bbc1aa",
 	"pkg/plugins/services/pop3/pop3.go":           "5e66d40921f0673f464b6c55d129fc764b9fcaf0021d100271bc92b8d6d2afde",
 	"pkg/plugins/services/rdp/rdp.go":             "b2124d1489b43e97644653b29ed95529d3f6037f70c3db2c80912cfddbee2fcc",
 	"pkg/plugins/services/redis/redis.go":         "122b0702e87f0de8f11bb7f378115ef8cea914d0fb7f63a67fa73f4875eed88f",
 	"pkg/plugins/services/rsync/rsync.go":         "82f92144790475e3b9767c7704e33ea6ba378835367bf134f8bf551fa2ec3669",
-	"pkg/plugins/services/smtp/smtp.go":           "a9ea7eee9f9f14fb12004b42293bdf9855a19ef1ed188a5c23a974768a190232",
+	"pkg/plugins/services/smtp/smtp.go":           "6f750e527d95f1b7f8ca0afea8b6506a25a9ab9ba8e196786cc02b6c86856bf9",
 	"pkg/plugins/services/telnet/telnet.go":       "7be073b4c54dd55e374b8e611f637051fa5c380292cab877f029215ab7e5a1aa",
 	"pkg/plugins/services/vnc/vnc.go":             "7a8a2078d04aa1b1f6ba4e07005975337d3367283343a7c139e51296e6772819",
 }
