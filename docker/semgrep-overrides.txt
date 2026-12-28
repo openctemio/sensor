@@ -1,0 +1,6 @@
+# Packages of the semgrep set at a newer version than semgrep asks for. Remove
+# a line when semgrep asks for that version or a later one, together with its
+# exception in docker/semgrep-pip-check.sh.
+# scripts/check-semgrep-lock.sh fails when semgrep-requirements.txt does not
+# hold these versions (scripts/lock-semgrep.sh applies them).
+wcmatch==13.0
