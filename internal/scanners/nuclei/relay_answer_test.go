@@ -21,6 +21,8 @@ import (
 	"github.com/openctemio/sensor/internal/runchecks"
 )
 
+var testKey = egress.NewHashKey()
+
 // tracedRun is the run log of a confined run whose trace holds lines and
 // whose relay lists before when the run starts and after when it ends (nil:
 // it does not say).
@@ -78,7 +80,7 @@ func short(s runlog.Summary) bool {
 func undelivered(t *testing.T, u string, count int, from ...string) egress.Undelivered {
 	t.Helper()
 	at := func(u string) egress.Address {
-		a, ok := egress.AddressOf(u)
+		a, ok := testKey.AddressOf(u)
 		if !ok {
 			t.Fatalf("no address: %s", u)
 		}
@@ -146,6 +148,7 @@ func TestARequestTheRelayAnsweredGotNoAnswer(t *testing.T) {
 		if c.before.Requests == nil {
 			c.before.Requests = []egress.Undelivered{}
 		}
+		c.before.Key, c.list.Key = testKey, testKey
 		s, gaps := tracedRun(t, &c.before, &c.list, lines...)
 		if c.want == "?" { // exact and the whole of the redirecting host
 			c.want = "b-other@b.example.com " + group + "@b.example.com " + allA
@@ -157,7 +160,7 @@ func TestARequestTheRelayAnsweredGotNoAnswer(t *testing.T) {
 			t.Errorf("the group is listed as a check: %v", s.Checks)
 		}
 	}
-	empty := &egress.NoAnswer{Requests: []egress.Undelivered{}}
+	empty := &egress.NoAnswer{Key: testKey, Requests: []egress.Undelivered{}}
 	for name, r := range map[string][2]*egress.NoAnswer{"at the start": {nil, empty}, "at the end": {empty, nil}} {
 		if s, _ := tracedRun(t, r[0], r[1], lines...); !short(s) {
 			t.Errorf("a relay that does not say %s: %q, not short", name, withoutAnswer(s))
@@ -199,7 +202,7 @@ func TestACheckWithAHostHeaderOfItsOwnGetsNoAnswerOverHTTP(t *testing.T) {
 		"one request more":          {list: append(slices.Clone(elsewhere), undelivered(t, "http://other.test/", 1)), want: "header@a.example.com own@a.example.com", short: true},
 		"a path none of them asked": {list: append(slices.Clone(elsewhere), undelivered(t, "http://other.test/x", 1)), want: "header@a.example.com own@a.example.com", short: true},
 	} {
-		s, _ := tracedRunIn(t, dir, &egress.NoAnswer{Requests: []egress.Undelivered{}}, &egress.NoAnswer{Requests: c.list}, lines...)
+		s, _ := tracedRunIn(t, dir, &egress.NoAnswer{Key: testKey, Requests: []egress.Undelivered{}}, &egress.NoAnswer{Key: testKey, Requests: c.list}, lines...)
 		if got := withoutAnswer(s); got != c.want || short(s) != c.short {
 			t.Errorf("%s: %q (short %v), want %q, %v", name, got, short(s), c.want, c.short)
 		}
@@ -211,7 +214,7 @@ func TestACheckWithAHostHeaderOfItsOwnGetsNoAnswerOverHTTP(t *testing.T) {
 func TestAHostWithTooManyUnansweredChecksIsAGap(t *testing.T) {
 	const templates = 5000
 	var lines []string
-	listed := &egress.NoAnswer{Requests: []egress.Undelivered{}}
+	listed := &egress.NoAnswer{Key: testKey, Requests: []egress.Undelivered{}}
 	for i := range templates {
 		dead := fmt.Sprintf("http://dead.example.com:8080/%d", i%1500)
 		lines = append(lines, line(fmt.Sprintf("t-%d", i), dead, "", "none"),
@@ -224,9 +227,9 @@ func TestAHostWithTooManyUnansweredChecksIsAGap(t *testing.T) {
 		}
 		listed.Requests = append(listed.Requests, undelivered(t, fmt.Sprintf("http://dead.example.com:8080/%d", i), n))
 	}
-	over := &egress.NoAnswer{Requests: []egress.Undelivered{}, Hosts: map[string]int{"dead.example.com": templates}, Opaque: true}
+	over := &egress.NoAnswer{Key: testKey, Requests: []egress.Undelivered{}, Hosts: map[string]int{"dead.example.com": templates}, Opaque: true}
 	for name, list := range map[string]*egress.NoAnswer{"the list overflows": listed, "the relay's list overflows": over} {
-		s, gaps := tracedRun(t, &egress.NoAnswer{Requests: []egress.Undelivered{}}, list, lines...)
+		s, gaps := tracedRun(t, &egress.NoAnswer{Key: testKey, Requests: []egress.Undelivered{}}, list, lines...)
 		if len(gaps) != 1 || gaps[0].Host != "dead.example.com" || gaps[0].Reason != adapt.GapChecksUnanswered {
 			t.Errorf("%s: gaps %v", name, gaps)
 		}

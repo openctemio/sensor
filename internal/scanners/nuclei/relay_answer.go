@@ -126,7 +126,7 @@ func (t *checkTrace) relayAnswered(ctx context.Context) (gaps []adapt.Gap) {
 		n = t.unanswer(byPath[at], u.Host())
 		switch {
 		case !t.sent.full && undelivered[at] <= n:
-		case u.IsRoot() && u.Count <= n+probeRequests && len(u.From) == 0 && t.blameHost(u.Host()):
+		case list.Key.IsRoot(u.Address) && u.Count <= n+probeRequests && len(u.From) == 0 && t.blameHost(u.Host()):
 			// nuclei's own look at the host
 		default:
 			rest = append(rest, u)

@@ -237,7 +237,7 @@ func (t *checkTrace) note(tpl string, line []byte) {
 	if t.confined {
 		// The relay's page is compared by address: without one it is not
 		// known who answered.
-		if a, isURL := egress.AddressOf(l.Input); isURL {
+		if a, isURL := t.before.Key.AddressOf(l.Input); isURL {
 			t.sent.add(tpl, a, strings.HasPrefix(strings.ToLower(l.Input), "http://"), ok)
 		} else {
 			ok = false
