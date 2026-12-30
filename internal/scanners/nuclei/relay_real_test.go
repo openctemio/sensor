@@ -23,7 +23,8 @@ import (
 
 // The real nuclei in a network-confined sandbox, one template of each type:
 // what reaches the target is what relayTypes says, and the job reports the
-// others as not sent. A nuclei that starts to send another type through the
+// others as not sent. A web check of a port nobody listens on is answered by the
+// relay only, and is reported as unanswered. A nuclei that starts to send another type through the
 // relay, or stops sending one, fails here.
 func TestRealNucleiSendsOnlyWebChecksThroughTheRelay(t *testing.T) {
 	bin := os.Getenv(EnvRealNuclei)
@@ -62,10 +63,18 @@ func TestRealNucleiSendsOnlyWebChecksThroughTheRelay(t *testing.T) {
 		}
 	}()
 
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := closed.Addr().(*net.TCPAddr).Port
+	_ = closed.Close()
+
 	dir := t.TempDir()
 	port := ln.Addr().(*net.TCPAddr).Port
 	for kind, body := range map[string]string{
 		"http": "http:\n  - method: GET\n    path: [\"{{BaseURL}}/public/ok\"]\n    matchers:\n      - type: word\n        words: [\"reached\"]\n",
+		"dead": fmt.Sprintf("http:\n  - method: GET\n    path: [\"http://{{Host}}:%d/public/dead\"]\n    matchers:\n      - type: word\n        words: [\"reached\"]\n", dead),
 		"tcp":  fmt.Sprintf("tcp:\n  - host: [\"{{Host}}:%d\"]\n    inputs:\n      - data: \"x\"\n    matchers:\n      - type: word\n        words: [\"x\"]\n", port),
 		"ssl":  fmt.Sprintf("ssl:\n  - address: \"{{Host}}:%d\"\n    matchers:\n      - type: dsl\n        dsl: [\"true\"]\n", port),
 		"dns":  "dns:\n  - name: \"{{FQDN}}\"\n    type: TXT\n    matchers:\n      - type: word\n        words: [\"x\"]\n",
@@ -90,18 +99,23 @@ func TestRealNucleiSendsOnlyWebChecksThroughTheRelay(t *testing.T) {
 		t.Errorf("%d connections of a check that is not a web check", n)
 	}
 	sum := rec.Summary()
-	if !slices.Equal(sum.Checks, []string{"tenant:kind-http"}) {
+	if !slices.Equal(sum.Checks, []string{"tenant:kind-dead", "tenant:kind-http"}) {
 		t.Errorf("checks that ran: %v", sum.Checks)
 	}
-	var unsent []string
+	var unsent, unanswered []string
 	for _, n := range sum.ChecksNotRun {
 		if len(n.Hosts) == 0 {
 			unsent = append(unsent, n.Check)
+		} else {
+			unanswered = append(unanswered, n.Check+"@"+strings.Join(n.Hosts, ","))
 		}
+	}
+	if !slices.Equal(unanswered, []string{"tenant:kind-dead@localhost"}) {
+		t.Errorf("without an answer: %v", unanswered)
 	}
 	// nuclei may leave dns out for a target without a public name.
 	if !slices.Contains(unsent, "tenant:kind-tcp") || !slices.Contains(unsent, "tenant:kind-ssl") || slices.Contains(unsent, "tenant:kind-http") {
 		t.Errorf("not sent: %+v", sum.ChecksNotRun)
 	}
-	t.Logf("ran %v, not sent %v", sum.Checks, unsent)
+	t.Logf("ran %v, not sent %v, not answered %v", sum.Checks, unsent, unanswered)
 }
