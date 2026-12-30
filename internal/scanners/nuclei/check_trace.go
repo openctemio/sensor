@@ -371,14 +371,20 @@ func (t *checkTrace) finish(ctx context.Context, ann annotation) []adapt.Gap {
 	tenant := tenantTemplateIDs(ann.tenantDir)
 	ids := make([]string, 0, len(t.templates))
 	byFile := make(map[string]string, len(t.templates))
+	unnamed := map[string]bool{}
 	for tpl := range t.templates {
-		if id := checkID(tpl, ann.roots, tenant); id != "" {
+		id, known := checkID(tpl, ann.roots, tenant)
+		if id != "" {
 			ids = append(ids, id)
 			byFile[tpl] = id
+		}
+		if id == "" || !known {
+			unnamed[tpl] = true
 		}
 	}
 	t.roots = ann.roots
 	gaps := t.relayAnswered(ctx)
+	t.cut = t.cut || t.anyWithoutAnswer(unnamed)
 	notRun, notRunTotal := t.notRun(byFile)
 	// nuclei joins templates with the same request and names the group, not
 	// its members: that tells nobody which checks ran.
@@ -404,20 +410,39 @@ func (t *checkTrace) finish(ctx context.Context, ann annotation) []adapt.Gap {
 	return gaps
 }
 
+// anyWithoutAnswer reports whether a check of templates got no answer from a
+// host or could not be sent. Their findings carry an id that is not known here,
+// so the list cannot name them.
+func (t *checkTrace) anyWithoutAnswer(templates map[string]bool) bool {
+	for tpl := range templates {
+		if t.unsent[tpl] || t.lost[tpl] {
+			return true
+		}
+	}
+	for p, ok := range t.answered {
+		if !ok && templates[p.template] {
+			return true
+		}
+	}
+	return false
+}
+
 // checkID is the id of the template a trace line names: read from its file
 // when that file is inside the run's template directories, else the file's
-// name (the public templates are named after their id).
-func checkID(tpl string, roots []string, tenant map[string]bool) string {
-	id := tpl
+// name (the public templates are named after their id), which is a guess:
+// known is false.
+func checkID(tpl string, roots []string, tenant map[string]bool) (id string, known bool) {
+	id, known = tpl, true
 	if strings.ContainsAny(tpl, `/\`) || strings.HasSuffix(tpl, ".yaml") {
 		if id = templateFileID(tpl, roots); id == "" {
+			known = false
 			id = strings.TrimSuffix(filepath.Base(tpl), filepath.Ext(tpl))
 		}
 	}
 	if tenant[id] {
-		return core.TenantRuleID(id)
+		return core.TenantRuleID(id), known
 	}
-	return id
+	return id, known
 }
 
 func templateFileID(path string, roots []string) string {

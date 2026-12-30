@@ -6,3 +6,4 @@
 - A re-check that made no request, or that only the task's relay answered, has no result: it says so, and is not listed as run.
 - An error page of the task's own relay (a refused path or destination, a port nothing answers on) no longer counts as the host's answer. Two kinds of web check never reach an `http://` target through the relay and are listed too: a template with a `Host` header of its own, and a request with a space in its address. A host with more unanswered checks than the list holds is a coverage gap (`checks_unanswered`).
 - A nuclei job over several hosts reports the hosts it could not cover in every part of the job. Those of an earlier part were lost when a later one had some too.
+- When the id of a check without a result cannot be read from its template, the list counts as not complete: any check of the job may be the one.

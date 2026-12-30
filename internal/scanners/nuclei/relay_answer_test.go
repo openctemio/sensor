@@ -274,3 +274,50 @@ func TestTheRunsOfATaskShareTheList(t *testing.T) {
 		t.Fatalf("room %d", set.Room())
 	}
 }
+
+// A template whose id cannot be read is listed under the name of its file,
+// which its findings may not carry: without an answer, any check may be the one.
+func TestACheckWithoutAKnownIDMakesTheListShort(t *testing.T) {
+	dir := t.TempDir()
+	put := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	named := put("named.yaml", "id: its-id\n")
+	noID, gone := put("no-id.yaml", "info: {}\n"), filepath.Join(dir, "gone.yaml")
+	outside := filepath.Join(t.TempDir(), "outside.yaml")
+	if err := os.WriteFile(outside, []byte("id: other\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const u = "http://a.example.com/x"
+	empty := &egress.NoAnswer{Key: testKey, Requests: []egress.Undelivered{}}
+	for _, c := range []struct {
+		name string
+		line string
+		list []egress.Undelivered
+		want string
+		// short: the platform takes any check for one without an answer.
+		short bool
+	}{
+		{name: "known, no answer", line: line(named, u, "", timeout), want: "its-id@a.example.com"},
+		{name: "an id in place of a file, no answer", line: line("by-id", u, "", timeout), want: "by-id@a.example.com"},
+		{name: "known, not sent", line: typedLine("tcp", named, "a.example.com", "a.example.com:21", "none"), want: "its-id@"},
+		{name: "no id, answered", line: line(noID, u, "", "none")},
+		{name: "gone, answered", line: line(gone, u, "", "none")},
+		{name: "no id, no answer", line: line(noID, u, "", timeout), want: "no-id@a.example.com", short: true},
+		{name: "gone, no answer", line: line(gone, u, "", timeout), want: "gone@a.example.com", short: true},
+		{name: "outside the run's directories, no answer", line: line(outside, u, "", timeout), want: "outside@a.example.com", short: true},
+		{name: "no id, one of two answered", line: line(noID, u, "", "none") + line(noID, u, "", timeout), want: "no-id@a.example.com", short: true},
+		{name: "no id, not sent", line: typedLine("tcp", noID, "a.example.com", "a.example.com:21", "none"), want: "no-id@", short: true},
+		{name: "no id, the relay answered", line: line(noID, u, "", "none"), list: []egress.Undelivered{undelivered(t, u, 1)}, want: "no-id@a.example.com", short: true},
+	} {
+		list := &egress.NoAnswer{Key: testKey, Requests: append([]egress.Undelivered{}, c.list...)}
+		s, _ := tracedRunIn(t, dir, empty, list, c.line)
+		if got := withoutAnswer(s); got != c.want || short(s) != c.short {
+			t.Errorf("%s: %q (short %v), want %q, %v", c.name, got, short(s), c.want, c.short)
+		}
+	}
+}
