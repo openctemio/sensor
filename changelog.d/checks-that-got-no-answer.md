@@ -5,5 +5,8 @@
 - Re-checking one finding on a confined sensor sends the check through the task's relay also when the job has no web scope. A check that cannot be sent is reported as such, never as fixed.
 - A re-check that made no request, or that only the task's relay answered, has no result: it says so, and is not listed as run.
 - An error page of the task's own relay (a refused path or destination, a port nothing answers on) no longer counts as the host's answer. Two kinds of web check never reach an `http://` target through the relay and are listed too: a template with a `Host` header of its own, and a request with a space in its address. A host with more unanswered checks than the list holds is a coverage gap (`checks_unanswered`).
-- A nuclei job over several hosts reports the hosts it could not cover in every part of the job. Those of an earlier part were lost when a later one had some too.
 - When the id of a check without a result cannot be read from its template, the list counts as not complete: any check of the job may be the one.
+### Fixed: raw HTTP checks are sent from a confined sensor
+
+- Some checks that use raw HTTP did not send their requests through a confined sensor; they do now. A scan can send more checks than before; the requests per second and in flight to a host do not change. Scan again after the update to run them.
+- A scan no longer gives up on a healthy host because of the sensor's own limits (sdk-go 0.57.0).
