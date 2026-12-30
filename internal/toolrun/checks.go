@@ -13,10 +13,13 @@ import (
 // job's run log.
 func recordChecks(ctx context.Context, r *ctis.Report) {
 	ids, total := runchecks.Take(r)
+	rec := runlog.FromContext(ctx)
+	if list, n, told := runchecks.TakeNotRun(r); told {
+		rec.AddChecksNotRun(list, n)
+	}
 	if len(ids) == 0 {
 		return
 	}
-	rec := runlog.FromContext(ctx)
 	rec.AddChecks(ids...)
 	rec.SetChecksTotal(total)
 }

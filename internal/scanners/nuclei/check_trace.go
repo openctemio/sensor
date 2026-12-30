@@ -6,7 +6,12 @@ package nuclei
 // has one line per request with the template behind it, so the sensor reads
 // that log as it is written, through a named pipe in the run's own
 // directory: nothing is stored, however long the run is, and only the
-// template's id is kept (never the URL).
+// template's id and the host are kept (never the URL).
+//
+// A line also says whether the request got an answer. A template none of
+// whose requests to a host was answered says nothing about that host: it is
+// reported as such (runlog.NotRun), so the platform keeps what it found
+// there before.
 //
 // The pipe must be read for as long as nuclei runs. nuclei opens its trace
 // file read-write, so it is a reader of the pipe itself: closing the
@@ -21,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -47,6 +53,9 @@ const (
 	templateIDBytes = 8 << 10
 	// maxTracedTemplates bounds the templates remembered of one run.
 	maxTracedTemplates = 50_000
+	// maxTracedPairs bounds the pairs of template and host remembered of one
+	// run; past it the run does not say which got no answer.
+	maxTracedPairs = 500_000
 )
 
 var templateIDRE = regexp.MustCompile(`(?m)^id:[ \t]*["']?([0-9A-Za-z][0-9A-Za-z._-]*)`)
@@ -64,12 +73,20 @@ type checkTrace struct {
 	w         *os.File
 	done      chan struct{}
 	templates map[string]bool
+	// answered says, by template and host, whether a request was answered.
+	answered map[tracedPair]bool
+	// lost are the templates with an unanswered request of which the host
+	// is not known: it may have been any host of the run.
+	lost map[string]bool
+	cut  bool // more pairs than maxTracedPairs
 
 	mu sync.Mutex
 	r  *os.File
 	// ended: nuclei is gone, so a read that stops is the end.
 	ended bool
 }
+
+type tracedPair struct{ template, host string }
 
 // startCheckTrace opens the pipe nuclei writes its trace log to (nil when
 // nobody asks for the checks, or this is not Linux: the run goes on without
@@ -82,7 +99,7 @@ func startCheckTrace(ctx context.Context) *checkTrace {
 	if err != nil {
 		return nil
 	}
-	t := &checkTrace{dir: dir, path: filepath.Join(dir, "requests"), done: make(chan struct{}), templates: map[string]bool{}}
+	t := &checkTrace{dir: dir, path: filepath.Join(dir, "requests"), done: make(chan struct{}), templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{}}
 	if t.r, t.w, err = openPipe(t.path); err != nil {
 		_ = os.RemoveAll(dir)
 		return nil
@@ -132,6 +149,7 @@ func (t *checkTrace) read(r io.Reader) {
 		if len(line) > 0 {
 			if tpl := traceTemplate(line); tpl != "" && (t.templates[tpl] || len(t.templates) < maxTracedTemplates) {
 				t.templates[tpl] = true
+				t.note(tpl, line)
 			}
 		}
 		// The rest of an overlong line: skipped, and always read, so nuclei
@@ -143,6 +161,97 @@ func (t *checkTrace) read(r io.Reader) {
 			return
 		}
 	}
+}
+
+// note records whether the request of one trace line was answered. A line
+// that cannot be read whole (it was cut) counts as not answered.
+func (t *checkTrace) note(tpl string, line []byte) {
+	var l struct{ Input, Address, Error string }
+	l.Error = "unreadable"
+	if json.Unmarshal(line, &l) != nil {
+		l.Input, l.Address = traceInput(line), ""
+	}
+	host, ok := traceHost(l.Input, l.Address), answeredTrace(l.Error)
+	if host == "" {
+		if !ok {
+			t.lost[tpl] = true
+		}
+		return
+	}
+	p := tracedPair{tpl, host}
+	if _, known := t.answered[p]; !known && len(t.answered) >= maxTracedPairs {
+		t.cut = true
+		return
+	}
+	t.answered[p] = t.answered[p] || ok
+}
+
+// answeredTrace reports whether a trace line's error leaves the check
+// answered: none, or a port that is closed, which is the answer of a check
+// of what listens there.
+func answeredTrace(e string) bool {
+	e = strings.ToLower(e)
+	return e == "none" || strings.Contains(e, "port closed") || strings.Contains(e, "connection refused")
+}
+
+// traceInput is the start of the input member of a line that was cut.
+func traceInput(line []byte) string {
+	_, rest, ok := bytes.Cut(line, []byte(`"input":"`))
+	if !ok {
+		return ""
+	}
+	return string(rest[:min(len(rest), 512)])
+}
+
+// traceHost is the target host of a trace line: of the input when that is a
+// URL (the address may be the resolved one), else of the address or the
+// input itself.
+func traceHost(input, address string) string {
+	h := input
+	if _, rest, ok := strings.Cut(input, "://"); ok {
+		h = rest
+	} else if address != "" {
+		h = address
+	}
+	if i := strings.IndexAny(h, `/?#\"`); i >= 0 {
+		h = h[:i]
+	}
+	h = h[strings.LastIndexByte(h, '@')+1:]
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	return runlog.Key(strings.Trim(h, "[]"))
+}
+
+// notRun are the checks that got no answer, by host, under the names of ids
+// (template file to check id); total counts also what is not known.
+func (t *checkTrace) notRun(ids map[string]string) (list []runlog.NotRun, total int) {
+	// Two templates may share an id: one answer is enough.
+	answered, hosts := map[tracedPair]bool{}, map[string]bool{}
+	for p, ok := range t.answered {
+		if id := ids[p.template]; id != "" {
+			k := tracedPair{id, p.host}
+			answered[k] = answered[k] || ok
+			hosts[p.host] = true
+		}
+	}
+	for tpl := range t.lost {
+		for host := range hosts {
+			if k := (tracedPair{ids[tpl], host}); k.template != "" && !answered[k] {
+				answered[k] = false
+			}
+		}
+	}
+	for k, ok := range answered {
+		if !ok {
+			list = append(list, runlog.NotRun{Check: k.template, Hosts: []string{k.host}})
+		}
+	}
+	total = len(list)
+	if t.cut {
+		total++
+	}
+	return list, total
 }
 
 // traceTemplate is a trace line's template: its file, or its id for the
@@ -180,16 +289,22 @@ func (t *checkTrace) finish(ctx context.Context, ann annotation) {
 
 	tenant := tenantTemplateIDs(ann.tenantDir)
 	ids := make([]string, 0, len(t.templates))
+	byFile := make(map[string]string, len(t.templates))
 	for tpl := range t.templates {
 		if id := checkID(tpl, ann.roots, tenant); id != "" {
 			ids = append(ids, id)
+			byFile[tpl] = id
 		}
 	}
+	notRun, notRunTotal := t.notRun(byFile)
 	if set, _ := ctx.Value(checkSetKey{}).(*runchecks.Set); set != nil {
 		set.Add(ids...)
+		set.AddNotRun(notRun, notRunTotal)
 		return
 	}
-	runlog.FromContext(ctx).AddChecks(ids...)
+	rec := runlog.FromContext(ctx)
+	rec.AddChecks(ids...)
+	rec.AddChecksNotRun(notRun, notRunTotal)
 }
 
 // checkID is the id of the template a trace line names: read from its file

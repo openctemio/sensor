@@ -27,6 +27,14 @@ const (
 	// PropertyTotal counts every id of the run, also those not carried.
 	PropertyTotal = "run_checks_total"
 
+	// PropertyNotRun prefixes the properties that carry the checks that got
+	// no answer, by host (runlog.NotRun): "run_unanswered_0", ... Present,
+	// though empty, when the run could tell.
+	PropertyNotRun = "run_unanswered_"
+	// PropertyNotRunTotal counts the pairs of check and host, also those not
+	// carried.
+	PropertyNotRunTotal = "run_unanswered_total"
+
 	// chunkBytes keeps one chunk under what the tool runtime takes in one
 	// report's properties (64 KiB).
 	chunkBytes = 40 << 10
@@ -43,6 +51,11 @@ const (
 type Set struct {
 	mu  sync.Mutex
 	ids map[string]bool
+	// notRun is set (perhaps empty) once a run said which checks got no
+	// answer.
+	told        bool
+	notRun      []runlog.NotRun
+	notRunTotal int
 }
 
 // New returns an empty Set.
@@ -61,6 +74,19 @@ func (s *Set) Add(ids ...string) {
 		}
 		s.ids[id] = true
 	}
+}
+
+// AddNotRun adds the checks that got no answer, one host each, and the count
+// of all of them (at most runlog.MaxNotRun are kept). Call it also with none.
+func (s *Set) AddNotRun(list []runlog.NotRun, total int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.told = true
+	s.notRunTotal += max(total, len(list))
+	s.notRun = append(s.notRun, list[:min(len(list), runlog.MaxNotRun-len(s.notRun))]...)
 }
 
 // IDs lists the ids, sorted.
@@ -82,6 +108,38 @@ func (s *Set) IDs() []string {
 // and their total, one per chunk: the child emits each. None when the run
 // recorded no check.
 func (s *Set) Reports() []*ctis.Report {
+	return append(s.idReports(), s.notRunReports()...)
+}
+
+func (s *Set) notRunReports() []*ctis.Report {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.told {
+		return nil
+	}
+	first := ctis.Properties{PropertyNotRunTotal: s.notRunTotal}
+	out := []*ctis.Report{{Properties: first}}
+	for i, list := 0, s.notRun; len(list) > 0; i++ {
+		n, size := 0, 0
+		for n < len(list) && size < chunkBytes {
+			size += len(list[n].Check) + len(list[n].Hosts[0]) + 30
+			n++
+		}
+		p := first
+		if i > 0 {
+			p = ctis.Properties{}
+			out = append(out, &ctis.Report{Properties: p})
+		}
+		p[fmt.Sprintf("%s%d", PropertyNotRun, i)] = list[:n]
+		list = list[n:]
+	}
+	return out
+}
+
+func (s *Set) idReports() []*ctis.Report {
 	ids := s.IDs()
 	if len(ids) == 0 {
 		return nil
@@ -137,4 +195,44 @@ func Take(r *ctis.Report) (ids []string, total int) {
 		total = len(ids)
 	}
 	return ids, total
+}
+
+// TakeNotRun removes the checks that got no answer from r's properties and
+// returns them, their total and whether r carries that at all. A chunk that
+// does not decode is dropped; the total still says that the list is short.
+func TakeNotRun(r *ctis.Report) (list []runlog.NotRun, total int, told bool) {
+	if r == nil {
+		return nil, 0, false
+	}
+	chunks := 0
+	for k, v := range r.Properties {
+		if !strings.HasPrefix(k, PropertyNotRun) {
+			continue
+		}
+		delete(r.Properties, k)
+		told = true
+		raw, err := json.Marshal(v)
+		if err != nil {
+			total++
+			continue
+		}
+		if k == PropertyNotRunTotal {
+			var n int
+			if json.Unmarshal(raw, &n) != nil || n < 0 {
+				n = 1
+			}
+			total += n
+			continue
+		}
+		var part []runlog.NotRun
+		if chunks++; chunks > maxChunks || json.Unmarshal(raw, &part) != nil {
+			total++
+			continue
+		}
+		list = append(list, part...)
+	}
+	if len(r.Properties) == 0 {
+		r.Properties = nil
+	}
+	return list[:min(len(list), runlog.MaxNotRun)], total, told
 }
