@@ -18,7 +18,7 @@ func typedLine(typ, tpl, input, address, errText string) string {
 // unanswered is what the trace reports, "check@host".
 func unanswered(t *testing.T, lines ...string) ([]string, int) {
 	t.Helper()
-	return unansweredOf(&checkTrace{templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{}}, lines...)
+	return unansweredOf(&checkTrace{templates: map[string]bool{}, answered: map[tracedPort]bool{}, lost: map[string]bool{}}, lines...)
 }
 
 func unansweredOf(c *checkTrace, lines ...string) ([]string, int) {
@@ -46,11 +46,14 @@ func TestATemplateNoneOfWhoseRequestsWasAnsweredDidNotRun(t *testing.T) {
 		line("all-failed", "http://b.example.com/x", "192.0.2.1:80", "none"),
 		line("one-answered", "http://a.example.com/x", "", timeout),
 		line("one-answered", "http://a.example.com/y", "", "none"),
+		// Another port of the host answered: the finding may be of the first.
+		line("one-port-silent", "https://a.example.com:8443/x", "", timeout),
+		line("one-port-silent", "https://a.example.com/x", "", "none"),
 		line("port-closed", "a.example.com", "a.example.com:21", "port closed or filtered"),
 		line("refused", "a.example.com", "a.example.com:22", "connection refused"),
 		line("tool-error", "https://[2001:db8::1]:8443/x", "", `cause="invalid Host header"`),
 	)
-	want := []string{"all-failed@a.example.com", "tool-error@2001:db8::1"}
+	want := []string{"all-failed@a.example.com", "one-port-silent@a.example.com", "tool-error@2001:db8::1"}
 	if !slices.Equal(got, want) || total != len(want) {
 		t.Fatalf("got %v (total %d), want %v", got, total, want)
 	}
@@ -71,7 +74,7 @@ func TestATraceLineThatWasCutIsNotAnAnswer(t *testing.T) {
 	}
 }
 
-func TestTraceHost(t *testing.T) {
+func TestTraceDestHost(t *testing.T) {
 	for in, want := range map[[2]string]string{
 		{"http://A.example.com:8080/x?y=http://z", "192.0.2.1:8080"}: "a.example.com",
 		{"https://user@a.example.com?q", ""}:                         "a.example.com",
@@ -80,7 +83,7 @@ func TestTraceHost(t *testing.T) {
 		{"a.example.com:21", ""}:                                     "a.example.com",
 		{"", ""}:                                                     "",
 	} {
-		if got := traceHost(in[0], in[1]); got != want {
+		if got, _, _ := traceDest(in[0], in[1]); got != want {
 			t.Errorf("%v: %q, want %q", in, got, want)
 		}
 	}
@@ -103,7 +106,7 @@ func TestACheckThatCannotLeaveTheSensorDidNotRun(t *testing.T) {
 		typedLine("headless", "browser", "http://a.example.com", "", "none"),
 		typedLine("http", "web-silent", "http://a.example.com", "", timeout),
 	}
-	c := &checkTrace{templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{}, confined: true, unsent: map[string]bool{}}
+	c := &checkTrace{templates: map[string]bool{}, answered: map[tracedPort]bool{}, lost: map[string]bool{}, confined: true, unsent: map[string]bool{}}
 	got, total := unansweredOf(c, lines...)
 	want := []string{"cut@", "ftp@", "new-type@", "no-type@", "redis@", "two-parts@", "web-silent@a.example.com"}
 	if !slices.Equal(got, want) || total != len(want) {

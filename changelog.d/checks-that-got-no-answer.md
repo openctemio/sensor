@@ -4,3 +4,4 @@
 - The job's result also lists the web checks none of whose requests a host answered, by host. A group of templates that nuclei joined is not listed as a check.
 - Re-checking one finding on a confined sensor sends the check through the task's relay also when the job has no web scope. A check that cannot be sent is reported as such, never as fixed.
 - A re-check that made no request, or that only the task's relay answered, has no result: it says so, and is not listed as run.
+- A web check that asked a port which never answered during the job is listed as unanswered for that host, also when another port answered or the task's relay sent its own error page. The other checks of the host are not affected.

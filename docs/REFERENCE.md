@@ -1643,6 +1643,9 @@ through the organization's proxy pool, and the checks that ran:
   among the checks that ran: on a sensor that confines its tools, nuclei sends only `http` and
   `headless` templates (the forwarder is an HTTP proxy to it), never `tcp`, `ssl`, `dns`,
   `javascript` or `websocket` ones.
+  A web check that asked a port of a host which never answered got no answer either, whatever
+  another port of that host said: the forwarder answers such a plain HTTP request itself, and is
+  asked at the end of the run which ports those were.
   A group of templates that nuclei joined (`cluster-<hash>`) is left out. A re-check is listed
   among the checks that ran only when it came to a result.
 - httpx: the probes the scan asked for (`status-code`, `title`, `tls-grab`, ...).

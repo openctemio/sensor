@@ -8,10 +8,12 @@ package nuclei
 // directory: nothing is stored, however long the run is, and only the
 // template's id and the host are kept (never the URL).
 //
-// A line also says whether the request got an answer. A template none of
-// whose requests to a host was answered says nothing about that host: it is
+// A line also says whether the request got an answer. A template that asked a
+// port of a host and got no answer from it says nothing about that host: it is
 // reported as such (runlog.NotRun), so the platform keeps what it found
-// there before. A template that could not leave the sensor at all (relay.go)
+// there before. On a confined task the relay itself answers an http:// request
+// that reaches nobody, which the line shows as an answer: the relay is asked
+// at the end which ports never answered (noAnswerPorts). A template that could not leave the sensor at all (relay.go)
 // is reported without a host, and not as a check that ran.
 //
 // The pipe must be read for as long as nuclei runs. nuclei opens its trace
@@ -38,6 +40,7 @@ import (
 
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/runlog"
+	"github.com/openctemio/sdk-go/pkg/sensorkit/egress"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/executor"
 	"github.com/openctemio/sensor/internal/egressenv"
 	"github.com/openctemio/sensor/internal/runchecks"
@@ -79,12 +82,13 @@ type checkTrace struct {
 	w         *os.File
 	done      chan struct{}
 	templates map[string]bool
-	// answered says, by template and host, whether a request was answered.
-	answered map[tracedPair]bool
+	// answered says, by template, host and port, whether a request was
+	// answered.
+	answered map[tracedPort]bool
 	// lost are the templates with an unanswered request of which the host
 	// is not known: it may have been any host of the run.
 	lost map[string]bool
-	cut  bool // more pairs than maxTracedPairs
+	cut  bool // more pairs than maxTracedPairs, or a relay that did not say
 	// confined: the run's only way out is the task's relay (relay.go).
 	confined bool
 	// unsent are the templates with a request the relay does not take.
@@ -98,6 +102,17 @@ type checkTrace struct {
 
 type tracedPair struct{ template, host string }
 
+// tracedPort is a template and a port of a host it asked. plain: with
+// http:// requests, which the relay of a confined task may have answered.
+type tracedPort struct {
+	tracedPair
+	port  string
+	plain bool
+}
+
+// dest is the port as the relay names it.
+func (p tracedPort) dest() string { return net.JoinHostPort(p.host, p.port) }
+
 // startCheckTrace opens the pipe nuclei writes its trace log to (nil when
 // nobody asks for the checks, or this is not Linux: the run goes on without
 // them).
@@ -110,7 +125,7 @@ func startCheckTrace(ctx context.Context) *checkTrace {
 		noCheckTrace(ctx)
 		return nil
 	}
-	t := &checkTrace{dir: dir, path: filepath.Join(dir, "requests"), done: make(chan struct{}), templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{},
+	t := &checkTrace{dir: dir, path: filepath.Join(dir, "requests"), done: make(chan struct{}), templates: map[string]bool{}, answered: map[tracedPort]bool{}, lost: map[string]bool{},
 		confined: egressenv.Confined(), unsent: map[string]bool{}}
 	if t.r, t.w, err = openPipe(t.path); err != nil {
 		_ = os.RemoveAll(dir)
@@ -197,14 +212,15 @@ func (t *checkTrace) note(tpl string, line []byte) {
 		t.unsent[tpl] = true
 		return
 	}
-	host, ok := traceHost(l.Input, l.Address), answeredTrace(l.Error)
+	host, port, plain := traceDest(l.Input, l.Address)
+	ok := answeredTrace(l.Error)
 	if host == "" {
 		if !ok {
 			t.lost[tpl] = true
 		}
 		return
 	}
-	p := tracedPair{tpl, host}
+	p := tracedPort{tracedPair{tpl, host}, port, plain}
 	if _, known := t.answered[p]; !known && len(t.answered) >= maxTracedPairs {
 		t.cut = true
 		return
@@ -232,13 +248,19 @@ func traceMember(line []byte, name string) string {
 	return string(rest[:min(len(rest), 512)])
 }
 
-// traceHost is the target host of a trace line: of the input when that is a
-// URL (the address may be the resolved one), else of the address or the
-// input itself.
-func traceHost(input, address string) string {
+// traceDest is the target of a trace line: of the input when that is a URL
+// (the address may be the resolved one), else of the address or the input
+// itself. plain: an http:// URL.
+func traceDest(input, address string) (host, port string, plain bool) {
 	h := input
-	if _, rest, ok := strings.Cut(input, "://"); ok {
+	if scheme, rest, ok := strings.Cut(input, "://"); ok {
 		h = rest
+		switch strings.ToLower(scheme) {
+		case "http":
+			port, plain = "80", true
+		case "https":
+			port = "443"
+		}
 	} else if address != "" {
 		h = address
 	}
@@ -246,10 +268,47 @@ func traceHost(input, address string) string {
 		h = h[:i]
 	}
 	h = h[strings.LastIndexByte(h, '@')+1:]
-	if host, _, err := net.SplitHostPort(h); err == nil {
+	if host, p, err := net.SplitHostPort(h); err == nil {
 		h = host
+		if p != "" {
+			port = p
+		}
 	}
-	return runlog.Key(strings.Trim(h, "[]"))
+	return runlog.Key(strings.Trim(h, "[]")), port, plain
+}
+
+// relayAnswered takes back the answers of http:// requests that came from the
+// task's relay: those of ports that never answered it. When the relay does not
+// say, the list of checks without an answer is short, and says so.
+func (t *checkTrace) relayAnswered(ctx context.Context) {
+	if !t.confined || !t.plainAnswers() {
+		return
+	}
+	// The run may have ended because ctx did: the relay is still there.
+	never, err := egress.AskNoAnswer(context.WithoutCancel(ctx), egressenv.Proxy())
+	if err != nil {
+		t.cut = true
+		return
+	}
+	t.cut = t.cut || never.Short
+	ports := make(map[string]bool, len(never.Ports))
+	for _, p := range never.Ports {
+		ports[p] = true
+	}
+	for p, ok := range t.answered {
+		if ok && p.plain && ports[p.dest()] {
+			t.answered[p] = false
+		}
+	}
+}
+
+func (t *checkTrace) plainAnswers() bool {
+	for p, ok := range t.answered {
+		if ok && p.plain {
+			return true
+		}
+	}
+	return false
 }
 
 // notRun are the checks that got no answer, by host, and those that could not
@@ -263,14 +322,21 @@ func (t *checkTrace) notRun(ids map[string]string) (list []runlog.NotRun, total 
 			list = append(list, runlog.NotRun{Check: id})
 		}
 	}
-	// Two templates may share an id: one answer is enough.
-	answered, hosts := map[tracedPair]bool{}, map[string]bool{}
+	// Two templates may share an id: one answer of a port is enough. Every
+	// port must have given one: which of them a finding is about is not known
+	// here.
+	ports, hosts := map[tracedPort]bool{}, map[string]bool{}
 	for p, ok := range t.answered {
 		if id := ids[p.template]; id != "" {
-			k := tracedPair{id, p.host}
-			answered[k] = answered[k] || ok
+			p.template = id
+			ports[p] = ports[p] || ok
 			hosts[p.host] = true
 		}
+	}
+	answered := map[tracedPair]bool{}
+	for p, ok := range ports {
+		was, known := answered[p.tracedPair]
+		answered[p.tracedPair] = ok && (was || !known)
 	}
 	for tpl := range t.lost {
 		for host := range hosts {
@@ -333,6 +399,7 @@ func (t *checkTrace) finish(ctx context.Context, ann annotation) {
 			byFile[tpl] = id
 		}
 	}
+	t.relayAnswered(ctx)
 	notRun, notRunTotal := t.notRun(byFile)
 	// nuclei joins templates with the same request and names the group, not
 	// its members: that tells nobody which checks ran.
