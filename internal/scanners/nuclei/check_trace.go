@@ -8,13 +8,14 @@ package nuclei
 // directory: nothing is stored, however long the run is, and only the
 // template's id and the host are kept (never the URL).
 //
-// A line also says whether the request got an answer. A template that asked a
-// port of a host and got no answer from it says nothing about that host: it is
-// reported as such (runlog.NotRun), so the platform keeps what it found
-// there before. On a confined task the relay itself answers an http:// request
-// that reaches nobody, which the line shows as an answer: the relay is asked
-// at the end which ports never answered (noAnswerPorts). A template that could not leave the sensor at all (relay.go)
-// is reported without a host, and not as a check that ran.
+// A line also says whether the request got an answer. A template says something
+// about a host only when every request it sent there was answered: which of
+// them a finding is about is not known here. Any other is reported as such
+// (runlog.NotRun), so the platform keeps what it found there before. On a
+// confined task the relay itself answers a request it does not deliver, which
+// the line shows as an answer: the relay is asked at the end which ones those
+// were (relay_answer.go). A template that could not leave the sensor at all
+// (relay.go) is reported without a host, and not as a check that ran.
 //
 // The pipe must be read for as long as nuclei runs. nuclei opens its trace
 // file read-write, so it is a reader of the pipe itself: closing the
@@ -38,6 +39,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openctemio/sdk-go/pkg/adapt"
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/runlog"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/egress"
@@ -59,6 +61,9 @@ const (
 	templateIDBytes = 8 << 10
 	// maxTracedTemplates bounds the templates remembered of one run.
 	maxTracedTemplates = 50_000
+	// maxTracedRequests bounds the addresses remembered of one run, by
+	// template; past it an undelivered request counts for its whole host.
+	maxTracedRequests = 1_000_000
 	// maxTracedPairs bounds the pairs of template and host remembered of one
 	// run; past it the run does not say which got no answer.
 	maxTracedPairs = 500_000
@@ -82,15 +87,22 @@ type checkTrace struct {
 	w         *os.File
 	done      chan struct{}
 	templates map[string]bool
-	// answered says, by template, host and port, whether a request was
-	// answered.
-	answered map[tracedPort]bool
-	// lost are the templates with an unanswered request of which the host
-	// is not known: it may have been any host of the run.
+	// answered says, by template and host, whether every request was answered.
+	answered map[tracedPair]bool
+	// sent are the requests that may have been answered by the relay.
+	sent sentRequests
+	// lost are the templates with a request of which the host is not known:
+	// it may have been any host of the run.
 	lost map[string]bool
-	cut  bool // more pairs than maxTracedPairs, or a relay that did not say
+	cut  bool // something of the run is not known: the list is short
 	// confined: the run's only way out is the task's relay (relay.go).
 	confined bool
+	// roots are the template directories of the run.
+	roots []string
+	// before is what the relay listed when the run started: a task may have
+	// several runs. beforeErr: it did not say.
+	before    egress.NoAnswer
+	beforeErr error
 	// unsent are the templates with a request the relay does not take.
 	unsent map[string]bool
 
@@ -101,17 +113,6 @@ type checkTrace struct {
 }
 
 type tracedPair struct{ template, host string }
-
-// tracedPort is a template and a port of a host it asked. plain: with
-// http:// requests, which the relay of a confined task may have answered.
-type tracedPort struct {
-	tracedPair
-	port  string
-	plain bool
-}
-
-// dest is the port as the relay names it.
-func (p tracedPort) dest() string { return net.JoinHostPort(p.host, p.port) }
 
 // startCheckTrace opens the pipe nuclei writes its trace log to (nil when
 // nobody asks for the checks, or this is not Linux: the run goes on without
@@ -125,12 +126,15 @@ func startCheckTrace(ctx context.Context) *checkTrace {
 		noCheckTrace(ctx)
 		return nil
 	}
-	t := &checkTrace{dir: dir, path: filepath.Join(dir, "requests"), done: make(chan struct{}), templates: map[string]bool{}, answered: map[tracedPort]bool{}, lost: map[string]bool{},
+	t := &checkTrace{dir: dir, path: filepath.Join(dir, "requests"), done: make(chan struct{}), templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{},
 		confined: egressenv.Confined(), unsent: map[string]bool{}}
 	if t.r, t.w, err = openPipe(t.path); err != nil {
 		_ = os.RemoveAll(dir)
 		noCheckTrace(ctx)
 		return nil
+	}
+	if t.confined {
+		t.before, t.beforeErr = egress.AskNoAnswer(ctx, egressenv.Proxy())
 	}
 	go t.drain()
 	return t
@@ -142,6 +146,15 @@ func noCheckTrace(ctx context.Context) {
 	if set, _ := ctx.Value(checkSetKey{}).(*runchecks.Set); set != nil {
 		set.Untold()
 	}
+}
+
+// shortList says that the list of checks without an answer is not the whole.
+func shortList(ctx context.Context) {
+	if set, _ := ctx.Value(checkSetKey{}).(*runchecks.Set); set != nil {
+		set.AddNotRun(nil, 1)
+		return
+	}
+	runlog.FromContext(ctx).AddChecksNotRun(nil, 1)
 }
 
 // drain reads the pipe until nuclei has ended. A read that stops before
@@ -183,9 +196,12 @@ func (t *checkTrace) read(r io.Reader) {
 	for {
 		line, err := br.ReadSlice('\n')
 		if len(line) > 0 {
-			if tpl := traceTemplate(line); tpl != "" && (t.templates[tpl] || len(t.templates) < maxTracedTemplates) {
+			switch tpl := traceTemplate(line); {
+			case tpl != "" && (t.templates[tpl] || len(t.templates) < maxTracedTemplates):
 				t.templates[tpl] = true
 				t.note(tpl, line)
+			case len(bytes.TrimSpace(line)) > 0:
+				t.cut = true // whose request it was is not known
 			}
 		}
 		// The rest of an overlong line: skipped, and always read, so nuclei
@@ -205,35 +221,43 @@ func (t *checkTrace) note(tpl string, line []byte) {
 	var l struct{ Type, Input, Address, Error string }
 	l.Error = "unreadable"
 	if json.Unmarshal(line, &l) != nil {
-		l.Type, l.Input, l.Address = traceMember(line, "type"), traceMember(line, "input"), ""
+		l.Type, l.Input, l.Address, l.Error = traceMember(line, "type"), traceMember(line, "input"), "", "unreadable"
 	}
-	if t.confined && !relayTakes(l.Type) {
+	web := relayTakes(l.Type)
+	if t.confined && !web {
 		// It never left, whatever the error says ("port closed" too).
 		t.unsent[tpl] = true
 		return
 	}
-	host, port, plain := traceDest(l.Input, l.Address)
-	ok := answeredTrace(l.Error)
+	host, ok := traceHost(l.Input, l.Address), answeredTrace(l.Error, web)
 	if host == "" {
-		if !ok {
-			t.lost[tpl] = true
-		}
+		t.lost[tpl] = true
 		return
 	}
-	p := tracedPort{tracedPair{tpl, host}, port, plain}
-	if _, known := t.answered[p]; !known && len(t.answered) >= maxTracedPairs {
+	if t.confined {
+		// The relay's page is compared by address: without one it is not
+		// known who answered.
+		if a, isURL := egress.AddressOf(l.Input); isURL {
+			t.sent.add(tpl, a, strings.HasPrefix(strings.ToLower(l.Input), "http://"), ok)
+		} else {
+			ok = false
+		}
+	}
+	p := tracedPair{tpl, host}
+	was, known := t.answered[p]
+	if !known && len(t.answered) >= maxTracedPairs {
 		t.cut = true
 		return
 	}
-	t.answered[p] = t.answered[p] || ok
+	t.answered[p] = ok && (was || !known)
 }
 
-// answeredTrace reports whether a trace line's error leaves the check
-// answered: none, or a port that is closed, which is the answer of a check
-// of what listens there.
-func answeredTrace(e string) bool {
+// answeredTrace reports whether a trace line's error leaves the request
+// answered: none. A closed port is an answer to a check of what listens there,
+// not to a web check.
+func answeredTrace(e string, web bool) bool {
 	e = strings.ToLower(e)
-	return e == "none" || strings.Contains(e, "port closed") || strings.Contains(e, "connection refused")
+	return e == "none" || !web && (strings.Contains(e, "port closed") || strings.Contains(e, "connection refused"))
 }
 
 // traceMember is the start of a text member of a line that was cut.
@@ -248,19 +272,13 @@ func traceMember(line []byte, name string) string {
 	return string(rest[:min(len(rest), 512)])
 }
 
-// traceDest is the target of a trace line: of the input when that is a URL
-// (the address may be the resolved one), else of the address or the input
-// itself. plain: an http:// URL.
-func traceDest(input, address string) (host, port string, plain bool) {
+// traceHost is the target host of a trace line: of the input when that is a
+// URL (the address may be the resolved one), else of the address or the
+// input itself.
+func traceHost(input, address string) string {
 	h := input
-	if scheme, rest, ok := strings.Cut(input, "://"); ok {
+	if _, rest, ok := strings.Cut(input, "://"); ok {
 		h = rest
-		switch strings.ToLower(scheme) {
-		case "http":
-			port, plain = "80", true
-		case "https":
-			port = "443"
-		}
 	} else if address != "" {
 		h = address
 	}
@@ -268,47 +286,10 @@ func traceDest(input, address string) (host, port string, plain bool) {
 		h = h[:i]
 	}
 	h = h[strings.LastIndexByte(h, '@')+1:]
-	if host, p, err := net.SplitHostPort(h); err == nil {
+	if host, _, err := net.SplitHostPort(h); err == nil {
 		h = host
-		if p != "" {
-			port = p
-		}
 	}
-	return runlog.Key(strings.Trim(h, "[]")), port, plain
-}
-
-// relayAnswered takes back the answers of http:// requests that came from the
-// task's relay: those of ports that never answered it. When the relay does not
-// say, the list of checks without an answer is short, and says so.
-func (t *checkTrace) relayAnswered(ctx context.Context) {
-	if !t.confined || !t.plainAnswers() {
-		return
-	}
-	// The run may have ended because ctx did: the relay is still there.
-	never, err := egress.AskNoAnswer(context.WithoutCancel(ctx), egressenv.Proxy())
-	if err != nil {
-		t.cut = true
-		return
-	}
-	t.cut = t.cut || never.Short
-	ports := make(map[string]bool, len(never.Ports))
-	for _, p := range never.Ports {
-		ports[p] = true
-	}
-	for p, ok := range t.answered {
-		if ok && p.plain && ports[p.dest()] {
-			t.answered[p] = false
-		}
-	}
-}
-
-func (t *checkTrace) plainAnswers() bool {
-	for p, ok := range t.answered {
-		if ok && p.plain {
-			return true
-		}
-	}
-	return false
+	return runlog.Key(strings.Trim(h, "[]"))
 }
 
 // notRun are the checks that got no answer, by host, and those that could not
@@ -322,27 +303,23 @@ func (t *checkTrace) notRun(ids map[string]string) (list []runlog.NotRun, total 
 			list = append(list, runlog.NotRun{Check: id})
 		}
 	}
-	// Two templates may share an id: one answer of a port is enough. Every
-	// port must have given one: which of them a finding is about is not known
-	// here.
-	ports, hosts := map[tracedPort]bool{}, map[string]bool{}
+	// Two templates may share an id: both must have been answered.
+	answered, hosts := map[tracedPair]bool{}, map[string]bool{}
 	for p, ok := range t.answered {
 		if id := ids[p.template]; id != "" {
-			p.template = id
-			ports[p] = ports[p] || ok
+			k := tracedPair{id, p.host}
+			was, known := answered[k]
+			answered[k] = ok && (was || !known)
 			hosts[p.host] = true
 		}
 	}
-	answered := map[tracedPair]bool{}
-	for p, ok := range ports {
-		was, known := answered[p.tracedPair]
-		answered[p.tracedPair] = ok && (was || !known)
-	}
 	for tpl := range t.lost {
+		id := ids[tpl]
 		for host := range hosts {
-			if k := (tracedPair{ids[tpl], host}); k.template != "" && !answered[k] {
-				answered[k] = false
-			}
+			answered[tracedPair{id, host}] = id == ""
+		}
+		if len(hosts) == 0 {
+			t.cut = true
 		}
 	}
 	for k, ok := range answered {
@@ -376,10 +353,11 @@ func traceTemplate(line []byte) string {
 }
 
 // finish waits for the last lines and records the checks: into the set the
-// context carries (the tool child's), else the job's run log.
-func (t *checkTrace) finish(ctx context.Context, ann annotation) {
+// context carries (the tool child's), else the job's run log. It returns the
+// hosts with too many unanswered checks to list, as coverage gaps.
+func (t *checkTrace) finish(ctx context.Context, ann annotation) []adapt.Gap {
 	if t == nil {
-		return
+		return nil
 	}
 	t.mu.Lock()
 	t.ended = true
@@ -399,7 +377,8 @@ func (t *checkTrace) finish(ctx context.Context, ann annotation) {
 			byFile[tpl] = id
 		}
 	}
-	t.relayAnswered(ctx)
+	t.roots = ann.roots
+	gaps := t.relayAnswered(ctx)
 	notRun, notRunTotal := t.notRun(byFile)
 	// nuclei joins templates with the same request and names the group, not
 	// its members: that tells nobody which checks ran.
@@ -407,14 +386,22 @@ func (t *checkTrace) finish(ctx context.Context, ann annotation) {
 	ids = slices.DeleteFunc(ids, func(id string) bool {
 		return slices.ContainsFunc(notRun, func(n runlog.NotRun) bool { return n.Check == id && len(n.Hosts) == 0 })
 	})
-	if set, _ := ctx.Value(checkSetKey{}).(*runchecks.Set); set != nil {
+	set, _ := ctx.Value(checkSetKey{}).(*runchecks.Set)
+	room := runlog.MaxNotRun
+	if set != nil {
+		room = set.Room()
+	}
+	kept, gaps := fitNotRun(notRun, room, gaps)
+	notRunTotal -= len(notRun) - len(kept)
+	if set != nil {
 		set.Add(ids...)
-		set.AddNotRun(notRun, notRunTotal)
-		return
+		set.AddNotRun(kept, notRunTotal)
+		return gaps
 	}
 	rec := runlog.FromContext(ctx)
 	rec.AddChecks(ids...)
-	rec.AddChecksNotRun(notRun, notRunTotal)
+	rec.AddChecksNotRun(kept, notRunTotal)
+	return gaps
 }
 
 // checkID is the id of the template a trace line names: read from its file
@@ -434,27 +421,32 @@ func checkID(tpl string, roots []string, tenant map[string]bool) string {
 }
 
 func templateFileID(path string, roots []string) string {
-	real, ok := insideRoots(path, roots)
-	if !ok {
-		return ""
-	}
-	fi, err := os.Lstat(real)
-	if err != nil || !fi.Mode().IsRegular() {
-		return ""
-	}
-	f, err := os.Open(real) //nolint:gosec // a regular file inside the run's own template directories
-	if err != nil {
-		return ""
-	}
-	defer func() { _ = f.Close() }()
-	head, err := io.ReadAll(io.LimitReader(f, templateIDBytes))
-	if err != nil {
-		return ""
-	}
-	if m := templateIDRE.FindSubmatch(head); m != nil {
+	if m := templateIDRE.FindSubmatch(templateText(path, roots, templateIDBytes)); m != nil {
 		return string(m[1])
 	}
 	return ""
+}
+
+// templateText is the start of a template inside the run's template directories.
+func templateText(path string, roots []string, limit int64) []byte {
+	real, ok := insideRoots(path, roots)
+	if !ok {
+		return nil
+	}
+	fi, err := os.Lstat(real)
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	f, err := os.Open(real) //nolint:gosec // a regular file inside the run's own template directories
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	head, err := io.ReadAll(io.LimitReader(f, limit))
+	if err != nil {
+		return nil
+	}
+	return head
 }
 
 // tenantTemplateIDs are the ids of the organization's templates in dir.

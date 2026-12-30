@@ -1638,14 +1638,18 @@ through the organization's proxy pool, and the checks that ran:
   runs: nothing is stored on disk, and URLs are not kept. An organization's own
   template is listed as `tenant:<id>`. Linux only (the images): on macOS and Windows the
   scan runs without this list.
-  A template none of whose requests a host answered is listed with that host in
+  A template that got no answer from a host is listed with that host in
   `checks_not_run`. One that could not be sent at all is listed there without a host, and not
   among the checks that ran: on a sensor that confines its tools, nuclei sends only `http` and
   `headless` templates (the forwarder is an HTTP proxy to it), never `tcp`, `ssl`, `dns`,
   `javascript` or `websocket` ones.
-  A web check that asked a port of a host which never answered got no answer either, whatever
-  another port of that host said: the forwarder answers such a plain HTTP request itself, and is
-  asked at the end of the run which ports those were.
+  A web check got an answer from a host only when the host answered every request the check sent
+  there: a check with many requests is listed when one of them failed. Pages of the sensor's own
+  forwarder (a refused path or destination, a port nothing answers on) are no answer: it is asked
+  at the end of the run which requests it did not deliver. Two kinds of request never arrive at an
+  `http://` target through it: those of a template with a `Host` header of its own (nuclei asks a
+  proxy for that host), and those with a space in the address. When the list would overflow, the
+  host with the most entries becomes a coverage gap (`checks_unanswered`) instead.
   A group of templates that nuclei joined (`cluster-<hash>`) is left out. A re-check is listed
   among the checks that ran only when it came to a result.
 - httpx: the probes the scan asked for (`status-code`, `title`, `tls-grab`, ...).

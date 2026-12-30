@@ -91,6 +91,16 @@ func (s *Set) AddNotRun(list []runlog.NotRun, total int) {
 	s.notRun = append(s.notRun, list[:min(len(list), runlog.MaxNotRun-len(s.notRun))]...)
 }
 
+// Room is how many more entries AddNotRun keeps.
+func (s *Set) Room() int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return runlog.MaxNotRun - len(s.notRun)
+}
+
 // Untold records that one run of the task could not say which checks got no
 // answer: when another could, the list is not the whole of it, and its total
 // says so.

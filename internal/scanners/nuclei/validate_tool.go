@@ -69,8 +69,7 @@ func validateOutOfProcess(ctx context.Context, opts ValidateOptions) (*ValidateR
 func recordNoResult(ctx context.Context, check, target string, code tool.VerdictCode) {
 	n := runlog.NotRun{Check: check}
 	if code != tool.CodeNotSent {
-		host, _, _ := traceDest(target, "")
-		n.Hosts = []string{host}
+		n.Hosts = []string{traceHost(target, "")}
 	}
 	runlog.FromContext(ctx).AddChecksNotRun([]runlog.NotRun{n}, 0)
 }
