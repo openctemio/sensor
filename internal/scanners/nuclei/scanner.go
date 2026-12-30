@@ -752,7 +752,13 @@ func (s *Scanner) runAnnotated(ctx context.Context, args []string, env map[strin
 		Limits:     limits,
 	})
 	// Also after a run that failed or was stopped: its requests were sent.
-	trace.finish(ctx, ann)
+	unanswered := trace.finish(ctx, ann)
+	stated := len(unanswered) == 0
+	defer func() {
+		if !stated { // the run's result, and these gaps with it, is lost
+			shortList(ctx)
+		}
+	}()
 
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute nuclei: %w", err)
@@ -795,6 +801,8 @@ func (s *Scanner) runAnnotated(ctx context.Context, args []string, env map[strin
 	// request is up, not "unresponsive".
 	gaps, total := coverageGaps(result.Stderr)
 	result.AddCoverageGaps(tlscheck.RecheckGaps(ctx, gaps, isNucleiGap), total)
+	result.AddCoverageGaps(unanswered, 0)
+	stated = true
 	// Callbacks that did not register: the run went on without them.
 	if slices.Contains(args, "-iserver") && registrationFailed(result.Stderr) {
 		result.OOB = core.OOBOffState(core.OOBReasonRegistration)

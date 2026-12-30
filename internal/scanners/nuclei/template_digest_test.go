@@ -113,6 +113,7 @@ func TestValidateRecordsTemplateDigest(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "nuclei")
 	script := `#!/bin/sh
 for a in "$@"; do [ "$a" = -tl ] && { [ -n "$XDG_CONFIG_HOME" ] && echo "http/clean-nomatch.yaml"; exit 0; }; done
+echo '{"template-id":"clean-nomatch","info":{"name":"n","severity":"info"},"type":"http","matched-at":"http://t/","matcher-status":false}'
 exit 0
 `
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { //nolint:gosec // test stand-in must be executable

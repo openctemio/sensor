@@ -74,3 +74,43 @@ func TestTakeDropsWhatDoesNotDecode(t *testing.T) {
 		t.Fatalf("ids %v total %d left %v", ids, total, r.Properties)
 	}
 }
+
+func TestChecksWithoutAnAnswerTravel(t *testing.T) {
+	s := New()
+	s.Add("x")
+	if _, _, told := TakeNotRun(merged(t, s.Reports())); told {
+		t.Fatal("a run that did not say is taken for one that did")
+	}
+	s.AddNotRun(nil, 0)
+	if list, total, told := TakeNotRun(merged(t, s.Reports())); !told || len(list) != 0 || total != 0 {
+		t.Fatalf("none: %v %d %v", list, total, told)
+	}
+	// Another run of the task could not say: the total is above the list.
+	mixed := New()
+	mixed.Untold()
+	if _, _, told := TakeNotRun(merged(t, append(mixed.Reports(), &ctis.Report{}))); told {
+		t.Fatal("a task none of whose runs could say is taken for one that did")
+	}
+	mixed.AddNotRun(nil, 0)
+	if list, total, told := TakeNotRun(merged(t, mixed.Reports())); !told || len(list) != 0 || total != 1 {
+		t.Fatalf("one run could not say: %v %d %v", list, total, told)
+	}
+	for i := range runlog.MaxNotRun + 7 {
+		s.AddNotRun([]runlog.NotRun{{Check: fmt.Sprintf("CVE-2024-%05d-a-longer-template-name", i), Hosts: []string{"a-longer-host-name.example.com"}}}, 0)
+	}
+	r := merged(t, s.Reports())
+	ids, _ := Take(r)
+	list, total, told := TakeNotRun(r)
+	if !told || len(list) != runlog.MaxNotRun || total != runlog.MaxNotRun+7 || len(ids) != 1 || len(r.Properties) != 1 {
+		t.Fatalf("%d pairs, total %d, told %v, %d ids, left %v", len(list), total, told, len(ids), r.Properties)
+	}
+}
+
+// SECURITY: the child is not trusted. What does not decode leaves a total
+// above the list, so the platform sees that the list is short.
+func TestTakeNotRunCountsWhatDoesNotDecode(t *testing.T) {
+	r := &ctis.Report{Properties: ctis.Properties{PropertyNotRun + "0": "nonsense", PropertyNotRunTotal: -4}}
+	if list, total, told := TakeNotRun(r); !told || len(list) != 0 || total < 1 || r.Properties != nil {
+		t.Fatalf("%v %d %v", list, total, told)
+	}
+}

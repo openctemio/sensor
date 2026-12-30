@@ -112,7 +112,7 @@ func TestCheckIDReadsOnlyTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	for in, want := range map[string]string{secret: "other", filepath.Join(root, "link.yaml"): "link", "tls-version": "tls-version"} {
-		if got := checkID(in, []string{root}, nil); got != want {
+		if got, _ := checkID(in, []string{root}, nil); got != want {
 			t.Errorf("checkID(%s) = %q, want %q", in, got, want)
 		}
 	}

@@ -40,7 +40,6 @@ func validateOutOfProcess(ctx context.Context, opts ValidateOptions) (*ValidateR
 	local.Target = ""
 	// The re-verification sends the template to the target: it runs under
 	// the per-host budget like a scan.
-	runlog.FromContext(ctx).AddChecks(opts.TemplateID)
 	res, _, err := toolrun.RunRaw(ctx, ValidateTool, []string{target}, local, toolhost.RunOptions{HostBudget: opts.runBudget()})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -53,13 +52,26 @@ func validateOutOfProcess(ctx context.Context, opts ValidateOptions) (*ValidateR
 		return nil, fmt.Errorf("nuclei-validate: unreadable outcome: %w", err)
 	}
 	switch out.Outcome {
-	case OutcomeDetected, OutcomeNotDetected, OutcomeInconclusive:
+	case OutcomeDetected, OutcomeNotDetected:
+		runlog.FromContext(ctx).AddChecks(opts.TemplateID)
+	case OutcomeInconclusive:
+		recordNoResult(ctx, opts.TemplateID, target, out.Code)
 	default:
 		// A child that returns an outcome the verdict rule does not know
 		// must not change a finding.
 		return nil, fmt.Errorf("nuclei-validate: unknown outcome %q", out.Outcome)
 	}
 	return &out, nil
+}
+
+// recordNoResult puts a re-check that came to no result in the job's run log:
+// not among the checks that ran.
+func recordNoResult(ctx context.Context, check, target string, code tool.VerdictCode) {
+	n := runlog.NotRun{Check: check}
+	if code != tool.CodeNotSent {
+		n.Hosts = []string{traceHost(target, "")}
+	}
+	runlog.FromContext(ctx).AddChecksNotRun([]runlog.NotRun{n}, 0)
 }
 
 // runValidateTool is the re-verification's Run in the tool child.

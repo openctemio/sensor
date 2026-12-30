@@ -300,10 +300,11 @@ func buildValidateArgs(opts ValidateOptions) ([]string, error) {
 		}
 		args = append(args, "-header", h)
 	}
+	// A confined task's only way out is its forwarder's relay.
+	if p := egressenv.Proxy(); p != "" {
+		args = append(args, "-proxy", p)
+	}
 	if opts.WebScoped {
-		if p := egressenv.Proxy(); p != "" {
-			args = append(args, "-proxy", p)
-		}
 		args = append(args, "-ept", webScopeExcludedTypes)
 	}
 	return args, nil
@@ -525,6 +526,27 @@ func ValidateSingleTemplateResult(res *core.ExecResult, err error, opts Validate
 	matches, attempts, failures := splitResults(results)
 	requests := requestResults(results)
 	if len(matches) == 0 {
+		if kind := notSendable(results); kind != "" && egressenv.Confined() {
+			// A part of the check never left the sensor: no verdict, also
+			// when another part was answered.
+			return &ValidateResult{
+				Outcome:    OutcomeInconclusive,
+				TemplateID: opts.TemplateID,
+				Summary:    fmt.Sprintf("this sensor could not send the check: its network protection lets only web checks out, and this one uses %s", capText(kind, 32)),
+				Code:       tool.CodeNotSent,
+				Evidence:   map[string]any{"template_id": opts.TemplateID, "not_sent": true},
+			}, nil
+		}
+		if len(results) == 0 {
+			// Every request gives a line, so none was made.
+			return &ValidateResult{
+				Outcome:    OutcomeInconclusive,
+				TemplateID: opts.TemplateID,
+				Summary:    "the check ended without a result, so it says nothing about the target",
+				Code:       tool.CodeNoVerdict,
+				Evidence:   map[string]any{"template_id": opts.TemplateID},
+			}, nil
+		}
 		if len(failures) > 0 && len(attempts) == 0 {
 			// The template ran but its requests failed: no verdict.
 			return &ValidateResult{

@@ -78,7 +78,7 @@ func ReportGaps(r *ctis.Report) ([]adapt.Gap, int) {
 	var out []adapt.Gap
 	for _, g := range in {
 		switch g.Reason {
-		case adapt.GapBreakerOpen, adapt.GapRateFloor, adapt.GapBlocked, adapt.GapThrottled:
+		case adapt.GapBreakerOpen, adapt.GapRateFloor, adapt.GapBlocked, adapt.GapThrottled, adapt.GapChecksUnanswered:
 		default:
 			if !slices.Contains(discoveryGaps, g.Reason) {
 				continue
@@ -113,7 +113,8 @@ func ReportGaps(r *ctis.Report) ([]adapt.Gap, int) {
 // of its own. A gap of the sensor's own path (the job's proxy pool did not
 // carry the connections) says nothing about the target: its target is
 // unfinished, never failed on the target's side. Targets that were skipped
-// or already failed keep their outcome.
+// or already failed keep their outcome. A host with many unanswered checks
+// (adapt.GapChecksUnanswered) keeps its outcome too: the gap alone marks it.
 func ApplyGapTargets(r *ctis.Report, gaps []adapt.Gap) {
 	if r == nil || len(gaps) == 0 {
 		return

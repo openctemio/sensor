@@ -65,6 +65,19 @@ func TestRetestNucleiFindings(t *testing.T) {
 	if checks := rec.Summary().Checks; !slices.Equal(checks, []string{"clean-detect", "clean-nomatch"}) {
 		t.Errorf("checks in the run log: %v", checks)
 	}
+	// The others are listed as checks without a result, by host: clean-nomatch
+	// ran on one target and could not on the one that is down.
+	var none []string
+	for _, n := range rec.Summary().ChecksNotRun {
+		if len(n.Hosts) != 1 || n.Hosts[0] == "" {
+			t.Errorf("%s: hosts %v", n.Check, n.Hosts)
+		}
+		none = append(none, n.Check)
+	}
+	slices.Sort(none)
+	if !slices.Equal(none, []string{"activemq-upload", "clean-nomatch", "not-installed", "wp-brute-force-login"}) {
+		t.Errorf("checks without a result: %v", none)
+	}
 	got := map[string]tool.Verdict{}
 	for _, v := range out.Verdicts {
 		got[v.Ref] = v.Verdict

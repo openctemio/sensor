@@ -54,24 +54,30 @@ func Retest(ctx context.Context, opts ValidateOptions, task tool.Task) (*toolhos
 	// A retest sends each finding's template to its target: it runs under
 	// the per-host budget like a scan.
 	out, err := toolrun.RunTask(ctx, ValidateTool, task, toolhost.RunOptions{HostBudget: opts.runBudget()})
-	recordRetestChecks(ctx, task.Retest, out)
+	recordRetestChecks(ctx, task, out)
 	return out, err
 }
 
-// recordRetestChecks puts the templates that were sent in the job's run log:
-// an item with a conclusion, or with requests (an excluded template, or one
-// for a target that is down, sent nothing).
-func recordRetestChecks(ctx context.Context, items []tool.RetestItem, out *toolhost.Outcome) {
+// recordRetestChecks puts the templates that came to a result in the job's
+// run log, and the others as checks without one.
+func recordRetestChecks(ctx context.Context, task tool.Task, out *toolhost.Outcome) {
 	if out == nil {
 		return
 	}
-	sent := map[string]bool{}
-	for _, v := range out.Verdicts {
-		sent[v.Ref] = v.Verdict == tool.StillPresent || v.Verdict == tool.Fixed || len(v.Requests) > 0
+	targets := map[string]string{}
+	for _, t := range task.Targets {
+		targets[t.Ref] = t.Value
 	}
-	for _, it := range items {
-		if sent[it.Ref] {
+	verdicts := map[string]tool.RetestVerdict{}
+	for _, v := range out.Verdicts {
+		verdicts[v.Ref] = v
+	}
+	for _, it := range task.Retest {
+		switch v := verdicts[it.Ref]; v.Verdict {
+		case tool.StillPresent, tool.Fixed:
 			runlog.FromContext(ctx).AddChecks(it.RuleID)
+		default:
+			recordNoResult(ctx, it.RuleID, targets[it.Target], v.Code)
 		}
 	}
 }
