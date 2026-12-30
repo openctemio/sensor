@@ -3,8 +3,10 @@ package nuclei
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/tool"
 	"github.com/openctemio/sdk-go/pkg/webscope"
 	"github.com/openctemio/sensor/internal/egressenv"
@@ -58,5 +60,48 @@ func TestValidateArgsWebScoped(t *testing.T) {
 	plain, _ := buildValidateArgs(ValidateOptions{Target: "https://app.example", TemplateID: "clean-detect"})
 	if slices.Contains(plain, "-ept") {
 		t.Fatalf("an unscoped re-verify got web-scope flags: %v", plain)
+	}
+	// Without a scope the relay is still the only way out of a confined task.
+	if i := slices.Index(plain, "-proxy"); i < 0 || plain[i+1] != "http://127.0.0.1:3128" {
+		t.Fatalf("an unscoped re-verify has no way out: %v", plain)
+	}
+	t.Setenv(egressenv.EnvProxy, "")
+	if open, _ := buildValidateArgs(ValidateOptions{Target: "https://app.example", TemplateID: "clean-detect"}); slices.Contains(open, "-proxy") {
+		t.Fatalf("a proxy on a task that is not confined: %v", open)
+	}
+}
+
+// A re-check that cannot leave the sensor is "could not be checked", never
+// "fixed", also when a web part of the same check was answered.
+func TestValidateResult_ACheckThatCannotLeaveIsNoVerdict(t *testing.T) {
+	line := func(typ, rest string) string {
+		return `{"template-id":"x","info":{"name":"x","severity":"info"},"type":"` + typ + `","host":"a.example.com","matcher-status":false` + rest + "}\n"
+	}
+	opts := ValidateOptions{Target: "a.example.com", TemplateID: "x"}
+	run := func(out string) *ValidateResult {
+		t.Helper()
+		res, err := ValidateSingleTemplateResult(&core.ExecResult{Stdout: []byte(out)}, nil, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	for name, out := range map[string]string{
+		"closed port":         line("tcp", `,"error":"port closed or filtered"`),
+		"no error":            line("tcp", ""),
+		"a web part answered": line("http", "") + line("dns", `,"error":"could not resolve"`),
+		"an unknown type":     line("", ""),
+	} {
+		t.Setenv(egressenv.EnvProxy, "http://127.0.0.1:3128")
+		if res := run(out); res.Outcome != OutcomeInconclusive || !strings.Contains(res.Summary, "could not be checked") || len(res.Requests) != 0 {
+			t.Errorf("%s: %+v", name, res)
+		}
+	}
+	if res := run(line("http", "")); res.Outcome != OutcomeNotDetected {
+		t.Errorf("a web check: %+v", res)
+	}
+	t.Setenv(egressenv.EnvProxy, "")
+	if res := run(line("tcp", "")); res.Outcome != OutcomeNotDetected {
+		t.Errorf("not confined: %+v", res)
 	}
 }

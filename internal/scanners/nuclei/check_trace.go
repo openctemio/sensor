@@ -11,7 +11,8 @@ package nuclei
 // A line also says whether the request got an answer. A template none of
 // whose requests to a host was answered says nothing about that host: it is
 // reported as such (runlog.NotRun), so the platform keeps what it found
-// there before.
+// there before. A template that could not leave the sensor at all (relay.go)
+// is reported without a host, and not as a check that ran.
 //
 // The pipe must be read for as long as nuclei runs. nuclei opens its trace
 // file read-write, so it is a reader of the pipe itself: closing the
@@ -30,6 +31,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +39,7 @@ import (
 	"github.com/openctemio/sdk-go/pkg/core"
 	"github.com/openctemio/sdk-go/pkg/runlog"
 	"github.com/openctemio/sdk-go/pkg/sensorkit/executor"
+	"github.com/openctemio/sensor/internal/egressenv"
 	"github.com/openctemio/sensor/internal/runchecks"
 )
 
@@ -79,6 +82,10 @@ type checkTrace struct {
 	// is not known: it may have been any host of the run.
 	lost map[string]bool
 	cut  bool // more pairs than maxTracedPairs
+	// confined: the run's only way out is the task's relay (relay.go).
+	confined bool
+	// unsent are the templates with a request the relay does not take.
+	unsent map[string]bool
 
 	mu sync.Mutex
 	r  *os.File
@@ -99,7 +106,8 @@ func startCheckTrace(ctx context.Context) *checkTrace {
 	if err != nil {
 		return nil
 	}
-	t := &checkTrace{dir: dir, path: filepath.Join(dir, "requests"), done: make(chan struct{}), templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{}}
+	t := &checkTrace{dir: dir, path: filepath.Join(dir, "requests"), done: make(chan struct{}), templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{},
+		confined: egressenv.Confined(), unsent: map[string]bool{}}
 	if t.r, t.w, err = openPipe(t.path); err != nil {
 		_ = os.RemoveAll(dir)
 		return nil
@@ -166,10 +174,15 @@ func (t *checkTrace) read(r io.Reader) {
 // note records whether the request of one trace line was answered. A line
 // that cannot be read whole (it was cut) counts as not answered.
 func (t *checkTrace) note(tpl string, line []byte) {
-	var l struct{ Input, Address, Error string }
+	var l struct{ Type, Input, Address, Error string }
 	l.Error = "unreadable"
 	if json.Unmarshal(line, &l) != nil {
-		l.Input, l.Address = traceInput(line), ""
+		l.Type, l.Input, l.Address = traceMember(line, "type"), traceMember(line, "input"), ""
+	}
+	if t.confined && !relayTakes(l.Type) {
+		// It never left, whatever the error says ("port closed" too).
+		t.unsent[tpl] = true
+		return
 	}
 	host, ok := traceHost(l.Input, l.Address), answeredTrace(l.Error)
 	if host == "" {
@@ -194,11 +207,14 @@ func answeredTrace(e string) bool {
 	return e == "none" || strings.Contains(e, "port closed") || strings.Contains(e, "connection refused")
 }
 
-// traceInput is the start of the input member of a line that was cut.
-func traceInput(line []byte) string {
-	_, rest, ok := bytes.Cut(line, []byte(`"input":"`))
+// traceMember is the start of a text member of a line that was cut.
+func traceMember(line []byte, name string) string {
+	_, rest, ok := bytes.Cut(line, []byte(`"`+name+`":"`))
 	if !ok {
 		return ""
+	}
+	if name == "type" {
+		rest, _, _ = bytes.Cut(rest, []byte(`"`))
 	}
 	return string(rest[:min(len(rest), 512)])
 }
@@ -223,9 +239,17 @@ func traceHost(input, address string) string {
 	return runlog.Key(strings.Trim(h, "[]"))
 }
 
-// notRun are the checks that got no answer, by host, under the names of ids
-// (template file to check id); total counts also what is not known.
+// notRun are the checks that got no answer, by host, and those that could not
+// be sent (without a host), under the names of ids (template file to check
+// id); total counts also what is not known.
 func (t *checkTrace) notRun(ids map[string]string) (list []runlog.NotRun, total int) {
+	unsent := map[string]bool{}
+	for tpl := range t.unsent {
+		if id := ids[tpl]; id != "" && !unsent[id] {
+			unsent[id] = true
+			list = append(list, runlog.NotRun{Check: id})
+		}
+	}
 	// Two templates may share an id: one answer is enough.
 	answered, hosts := map[tracedPair]bool{}, map[string]bool{}
 	for p, ok := range t.answered {
@@ -243,7 +267,7 @@ func (t *checkTrace) notRun(ids map[string]string) (list []runlog.NotRun, total 
 		}
 	}
 	for k, ok := range answered {
-		if !ok {
+		if !ok && !unsent[k.template] {
 			list = append(list, runlog.NotRun{Check: k.template, Hosts: []string{k.host}})
 		}
 	}
@@ -297,6 +321,9 @@ func (t *checkTrace) finish(ctx context.Context, ann annotation) {
 		}
 	}
 	notRun, notRunTotal := t.notRun(byFile)
+	ids = slices.DeleteFunc(ids, func(id string) bool {
+		return slices.ContainsFunc(notRun, func(n runlog.NotRun) bool { return n.Check == id && len(n.Hosts) == 0 })
+	})
 	if set, _ := ctx.Value(checkSetKey{}).(*runchecks.Set); set != nil {
 		set.Add(ids...)
 		set.AddNotRun(notRun, notRunTotal)

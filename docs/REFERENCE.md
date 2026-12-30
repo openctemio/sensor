@@ -1638,6 +1638,11 @@ through the organization's proxy pool, and the checks that ran:
   runs: nothing is stored on disk, and URLs are not kept. An organization's own
   template is listed as `tenant:<id>`. Linux only (the images): on macOS and Windows the
   scan runs without this list.
+  A template none of whose requests a host answered is listed with that host in
+  `checks_not_run`. One that could not be sent at all is listed there without a host, and not
+  among the checks that ran: on a sensor that confines its tools, nuclei sends only `http` and
+  `headless` templates (the forwarder is an HTTP proxy to it), never `tcp`, `ssl`, `dns`,
+  `javascript` or `websocket` ones.
 - httpx: the probes the scan asked for (`status-code`, `title`, `tls-grab`, ...).
 
 At most 2,000 hosts and 5,000 checks are listed per job; the totals count all.
@@ -1887,7 +1892,8 @@ share that address's rate and connection slots):
   slot of the host's budget stayed in use"): the sensor's own limit, not the host, so it is never read as
   the host pushing back, the target keeps the outcome its tool gave it (the gap alone makes the host not
   covered and the run partial; no follow-up scans the host again at once), and the host's findings are
-  not held for it. A connection on its first request, where the forwarder cannot tell whether the
+  not held for it. A healthy name that shares its address with a name that has stopped answering can get
+  this gap too: the silent name's requests hold the address's slots until it is given up. A connection on its first request, where the forwarder cannot tell whether the
   answer started (on HTTPS the host's last bytes may be its session tickets), is closed for another one
   only after 30 seconds of quiet; the waiting connection waits meanwhile (past the 15 seconds, at most
   30 seconds longer). Once the host has answered on a connection and the tool asked again, it is closed

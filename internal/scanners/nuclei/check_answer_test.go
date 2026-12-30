@@ -8,13 +8,20 @@ import (
 )
 
 func line(tpl, input, address, errText string) string {
-	return fmt.Sprintf(`{"template":%q,"type":"http","input":%q,"address":%q,"error":%q,"kind":"x"}`+"\n", tpl, input, address, errText)
+	return typedLine("http", tpl, input, address, errText)
+}
+
+func typedLine(typ, tpl, input, address, errText string) string {
+	return fmt.Sprintf(`{"template":%q,"type":%q,"input":%q,"address":%q,"error":%q,"kind":"x"}`+"\n", tpl, typ, input, address, errText)
 }
 
 // unanswered is what the trace reports, "check@host".
 func unanswered(t *testing.T, lines ...string) ([]string, int) {
 	t.Helper()
-	c := &checkTrace{templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{}}
+	return unansweredOf(&checkTrace{templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{}}, lines...)
+}
+
+func unansweredOf(c *checkTrace, lines ...string) ([]string, int) {
 	c.read(strings.NewReader(strings.Join(lines, "")))
 	ids := map[string]string{}
 	for tpl := range c.templates {
@@ -76,5 +83,34 @@ func TestTraceHost(t *testing.T) {
 		if got := traceHost(in[0], in[1]); got != want {
 			t.Errorf("%v: %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A confined run sends only web checks. nuclei calls the others' ports
+// closed, which is no answer: nothing was asked.
+func TestACheckThatCannotLeaveTheSensorDidNotRun(t *testing.T) {
+	lines := []string{
+		typedLine("tcp", "ftp", "a.example.com", "a.example.com:21", "port closed or filtered"),
+		typedLine("tcp", "ftp", "b.example.com", "b.example.com:21", "none"),
+		typedLine("javascript", "redis", "a.example.com:6379", "a.example.com:6379", "connection refused"),
+		typedLine("", "no-type", "http://a.example.com", "", "none"),
+		typedLine("something-new", "new-type", "http://a.example.com", "", "none"),
+		// One part of the check was answered, the other never left.
+		typedLine("http", "two-parts", "http://a.example.com", "", "none"),
+		typedLine("dns", "two-parts", "a.example.com", "", timeout),
+		typedLine("dns", "cut", "a.example.com"+strings.Repeat("x", 2*traceLineBytes), "", "none"),
+		typedLine("http", "web", "http://a.example.com", "", "none"),
+		typedLine("headless", "browser", "http://a.example.com", "", "none"),
+		typedLine("http", "web-silent", "http://a.example.com", "", timeout),
+	}
+	c := &checkTrace{templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{}, confined: true, unsent: map[string]bool{}}
+	got, total := unansweredOf(c, lines...)
+	want := []string{"cut@", "ftp@", "new-type@", "no-type@", "redis@", "two-parts@", "web-silent@a.example.com"}
+	if !slices.Equal(got, want) || total != len(want) {
+		t.Fatalf("confined: got %v (total %d), want %v", got, total, want)
+	}
+	// The same lines of a run that is not confined are answers.
+	if got, _ := unanswered(t, lines[:4]...); len(got) != 0 {
+		t.Fatalf("not confined: %v", got)
 	}
 }

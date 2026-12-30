@@ -76,8 +76,8 @@ func (s *Set) Add(ids ...string) {
 	}
 }
 
-// AddNotRun adds the checks that got no answer, one host each, and the count
-// of all of them (at most runlog.MaxNotRun are kept). Call it also with none.
+// AddNotRun adds the checks that got no answer, one host each (none: it could
+// not be sent), and the count of all of them (at most runlog.MaxNotRun are kept). Call it also with none.
 func (s *Set) AddNotRun(list []runlog.NotRun, total int) {
 	if s == nil {
 		return
@@ -125,7 +125,10 @@ func (s *Set) notRunReports() []*ctis.Report {
 	for i, list := 0, s.notRun; len(list) > 0; i++ {
 		n, size := 0, 0
 		for n < len(list) && size < chunkBytes {
-			size += len(list[n].Check) + len(list[n].Hosts[0]) + 30
+			size += len(list[n].Check) + 30
+			for _, h := range list[n].Hosts {
+				size += len(h) + 3
+			}
 			n++
 		}
 		p := first

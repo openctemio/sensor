@@ -40,16 +40,22 @@ func validateOutOfProcess(ctx context.Context, opts ValidateOptions) (*ValidateR
 	local.Target = ""
 	// The re-verification sends the template to the target: it runs under
 	// the per-host budget like a scan.
-	runlog.FromContext(ctx).AddChecks(opts.TemplateID)
 	res, _, err := toolrun.RunRaw(ctx, ValidateTool, []string{target}, local, toolhost.RunOptions{HostBudget: opts.runBudget()})
 	if err != nil {
+		runlog.FromContext(ctx).AddChecks(opts.TemplateID)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return nil, err
 	}
 	var out ValidateResult
-	if err := json.Unmarshal(res.RawOutput, &out); err != nil {
+	err = json.Unmarshal(res.RawOutput, &out)
+	if notSent, _ := out.Evidence["not_sent"].(bool); notSent {
+		runlog.FromContext(ctx).AddChecksNotRun([]runlog.NotRun{{Check: opts.TemplateID}}, 0)
+	} else {
+		runlog.FromContext(ctx).AddChecks(opts.TemplateID)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("nuclei-validate: unreadable outcome: %w", err)
 	}
 	switch out.Outcome {
