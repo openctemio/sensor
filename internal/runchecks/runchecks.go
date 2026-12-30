@@ -53,7 +53,9 @@ type Set struct {
 	ids map[string]bool
 	// notRun is set (perhaps empty) once a run said which checks got no
 	// answer.
-	told        bool
+	told bool
+	// untold: another run of the task could not say.
+	untold      bool
 	notRun      []runlog.NotRun
 	notRunTotal int
 }
@@ -89,6 +91,18 @@ func (s *Set) AddNotRun(list []runlog.NotRun, total int) {
 	s.notRun = append(s.notRun, list[:min(len(list), runlog.MaxNotRun-len(s.notRun))]...)
 }
 
+// Untold records that one run of the task could not say which checks got no
+// answer: when another could, the list is not the whole of it, and its total
+// says so.
+func (s *Set) Untold() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.untold = true
+}
+
 // IDs lists the ids, sorted.
 func (s *Set) IDs() []string {
 	if s == nil {
@@ -120,7 +134,11 @@ func (s *Set) notRunReports() []*ctis.Report {
 	if !s.told {
 		return nil
 	}
-	first := ctis.Properties{PropertyNotRunTotal: s.notRunTotal}
+	total := s.notRunTotal
+	if s.untold {
+		total++
+	}
+	first := ctis.Properties{PropertyNotRunTotal: total}
 	out := []*ctis.Report{{Properties: first}}
 	for i, list := 0, s.notRun; len(list) > 0; i++ {
 		n, size := 0, 0

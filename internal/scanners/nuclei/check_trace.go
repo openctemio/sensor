@@ -63,6 +63,9 @@ const (
 
 var templateIDRE = regexp.MustCompile(`(?m)^id:[ \t]*["']?([0-9A-Za-z][0-9A-Za-z._-]*)`)
 
+// clusterIDRE is the id nuclei gives a group of templates it joined.
+var clusterIDRE = regexp.MustCompile(`^cluster-[0-9a-f]{32,}$`)
+
 type checkSetKey struct{}
 
 // withCheckSet makes ctx's runs collect the checks they ran in s.
@@ -104,16 +107,26 @@ func startCheckTrace(ctx context.Context) *checkTrace {
 	}
 	dir, err := executor.NewTaskDir("nuclei-checks") // 0700
 	if err != nil {
+		noCheckTrace(ctx)
 		return nil
 	}
 	t := &checkTrace{dir: dir, path: filepath.Join(dir, "requests"), done: make(chan struct{}), templates: map[string]bool{}, answered: map[tracedPair]bool{}, lost: map[string]bool{},
 		confined: egressenv.Confined(), unsent: map[string]bool{}}
 	if t.r, t.w, err = openPipe(t.path); err != nil {
 		_ = os.RemoveAll(dir)
+		noCheckTrace(ctx)
 		return nil
 	}
 	go t.drain()
 	return t
+}
+
+// noCheckTrace says that a run of the task cannot tell which checks got an
+// answer.
+func noCheckTrace(ctx context.Context) {
+	if set, _ := ctx.Value(checkSetKey{}).(*runchecks.Set); set != nil {
+		set.Untold()
+	}
 }
 
 // drain reads the pipe until nuclei has ended. A read that stops before
@@ -321,6 +334,9 @@ func (t *checkTrace) finish(ctx context.Context, ann annotation) {
 		}
 	}
 	notRun, notRunTotal := t.notRun(byFile)
+	// nuclei joins templates with the same request and names the group, not
+	// its members: that tells nobody which checks ran.
+	ids = slices.DeleteFunc(ids, clusterIDRE.MatchString)
 	ids = slices.DeleteFunc(ids, func(id string) bool {
 		return slices.ContainsFunc(notRun, func(n runlog.NotRun) bool { return n.Check == id && len(n.Hosts) == 0 })
 	})

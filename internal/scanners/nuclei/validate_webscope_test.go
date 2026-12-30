@@ -93,7 +93,7 @@ func TestValidateResult_ACheckThatCannotLeaveIsNoVerdict(t *testing.T) {
 		"an unknown type":     line("", ""),
 	} {
 		t.Setenv(egressenv.EnvProxy, "http://127.0.0.1:3128")
-		if res := run(out); res.Outcome != OutcomeInconclusive || !strings.Contains(res.Summary, "could not be checked") || len(res.Requests) != 0 {
+		if res := run(out); res.Outcome != OutcomeInconclusive || res.Code != tool.CodeNotSent || !strings.Contains(res.Summary, "could not send the check") || len(res.Requests) != 0 {
 			t.Errorf("%s: %+v", name, res)
 		}
 	}

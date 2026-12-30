@@ -10,7 +10,9 @@ import (
 
 	"github.com/openctemio/contract/edgeprotect"
 	"github.com/openctemio/sdk-go/pkg/ctis"
+	"github.com/openctemio/sdk-go/pkg/sensorkit/egress"
 	"github.com/openctemio/sdk-go/pkg/tool"
+	"github.com/openctemio/sensor/internal/egressenv"
 )
 
 // statusResult is a result line of a validation run with -ms, with whether
@@ -59,7 +61,33 @@ func statusLines(data []byte) ([]statusResult, error) {
 		_ = json.Unmarshal(line, &probe)
 		out = append(out, statusResult{Result: r, hasStatus: probe.Status != nil})
 	}
+	if egressenv.Confined() {
+		for i := range out {
+			if relayAnswered(out[i].Response) {
+				// The target did not answer: no attempt and no match.
+				out[i].Error, out[i].Response = errRelayAnswered, ""
+				out[i].hasStatus, out[i].MatcherStatus = true, false
+			}
+		}
+	}
 	return out, sc.Err()
+}
+
+// errRelayAnswered is the error of a request that only the task's relay
+// answered.
+const errRelayAnswered = "no answer from the target"
+
+// relayAnswered reports whether a raw response is a page of the task's relay
+// (egress.AnswerHeader), not the target's. A target can send the header too;
+// it then only gets no verdict.
+func relayAnswered(response string) bool {
+	head, _, _ := strings.Cut(strings.ReplaceAll(response, "\r\n", "\n"), "\n\n")
+	for _, l := range strings.Split(head, "\n") {
+		if name, _, ok := strings.Cut(l, ":"); ok && strings.EqualFold(strings.TrimSpace(name), egress.AnswerHeader) {
+			return true
+		}
+	}
+	return false
 }
 
 // exchangeEvidence is a run line's HTTP exchange and curl command as
@@ -115,6 +143,8 @@ func capVerdictEvidence(items []ctis.EvidenceItem) []ctis.EvidenceItem {
 func errorClass(msg string) string {
 	m := strings.ToLower(msg)
 	switch {
+	case m == errRelayAnswered:
+		return m
 	case strings.Contains(m, "timeout") || strings.Contains(m, "deadline"):
 		return "timeout"
 	case strings.Contains(m, "connection refused") || strings.Contains(m, "port closed"):

@@ -532,8 +532,19 @@ func ValidateSingleTemplateResult(res *core.ExecResult, err error, opts Validate
 			return &ValidateResult{
 				Outcome:    OutcomeInconclusive,
 				TemplateID: opts.TemplateID,
-				Summary:    fmt.Sprintf("the finding could not be checked: this sensor can send only web checks, and this one uses %s", capText(kind, 32)),
+				Summary:    fmt.Sprintf("this sensor could not send the check: its network protection lets only web checks out, and this one uses %s", capText(kind, 32)),
+				Code:       tool.CodeNotSent,
 				Evidence:   map[string]any{"template_id": opts.TemplateID, "not_sent": true},
+			}, nil
+		}
+		if len(results) == 0 {
+			// Every request gives a line, so none was made.
+			return &ValidateResult{
+				Outcome:    OutcomeInconclusive,
+				TemplateID: opts.TemplateID,
+				Summary:    "the check ended without a result, so it says nothing about the target",
+				Code:       tool.CodeNoVerdict,
+				Evidence:   map[string]any{"template_id": opts.TemplateID},
 			}, nil
 		}
 		if len(failures) > 0 && len(attempts) == 0 {

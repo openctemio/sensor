@@ -85,6 +85,16 @@ func TestChecksWithoutAnAnswerTravel(t *testing.T) {
 	if list, total, told := TakeNotRun(merged(t, s.Reports())); !told || len(list) != 0 || total != 0 {
 		t.Fatalf("none: %v %d %v", list, total, told)
 	}
+	// Another run of the task could not say: the total is above the list.
+	mixed := New()
+	mixed.Untold()
+	if _, _, told := TakeNotRun(merged(t, append(mixed.Reports(), &ctis.Report{}))); told {
+		t.Fatal("a task none of whose runs could say is taken for one that did")
+	}
+	mixed.AddNotRun(nil, 0)
+	if list, total, told := TakeNotRun(merged(t, mixed.Reports())); !told || len(list) != 0 || total != 1 {
+		t.Fatalf("one run could not say: %v %d %v", list, total, told)
+	}
 	for i := range runlog.MaxNotRun + 7 {
 		s.AddNotRun([]runlog.NotRun{{Check: fmt.Sprintf("CVE-2024-%05d-a-longer-template-name", i), Hosts: []string{"a-longer-host-name.example.com"}}}, 0)
 	}
