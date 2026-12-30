@@ -16,6 +16,62 @@ Unreleased changes are kept one file per change in
 
 ## [Unreleased]
 
+## [v0.46.0] — 2026-12-30
+
+### Added: a health check
+
+- `openctemio-sensor health` prints how the sensor on this host is doing and exits 1 when the platform refuses it, has not been reached for more than 5 minutes with no job running, the sensor stopped reporting, or there is no report. It reads a local file, contacts nothing and opens no port.
+- The images `default`, `full`, `browser`, `passive` and `relay` use it as their Docker health check. A container whose key was revoked, or that cannot reach the platform, now shows `unhealthy`; nothing is restarted. A tool of yours that restarts unhealthy containers, such as Docker Swarm, would restart it: a restart does not help there, so use `health --live` for such a tool and for Kubernetes liveness probes. `--no-healthcheck` turns it off.
+- A refused key is logged when it starts, once a day while it lasts and when it ends, not on every check.
+
+### Changed: CTIS 2.0.6 and nerva 1.94.7
+
+- CTIS 2.0.6 and praetorian-inc/nerva 1.94.7. The linked nerva plugins were audited again: service detection sends nothing new.
+
+### Changed: the `latest` image tags move last and together
+
+- They move after every variant of a release is published and signed. Before, each variant moved its own, so a release that stopped half way left some on the new version and some on the old one.
+- `latest` follows the release GitHub marks as latest: a prerelease and a re-run of an older release no longer move it.
+- The release jobs download cosign a second time when the first try fails.
+
+### Changed: Semgrep 1.190.0, locked as one set
+
+- The images carry Semgrep 1.190.0 and its whole dependency set is locked again with `scripts/lock-semgrep.sh`.
+- `wcmatch` is at 13.0, newer than Semgrep asks for (`~=8.3`), because 8.x has published denial-of-service advisories (`docker/semgrep-overrides.txt`). The image build runs `pip check` and accepts only this one mismatch. Semgrep selects the same files with 13.0 as with 8.5.2.
+
+### Fixed: a nuclei check without a result is no longer listed as run
+
+- With tools confined to the task's network, nuclei sends only web (HTTP) checks. Checks of other ports and protocols (FTP, SSH, databases, TLS, DNS, JavaScript) never left the sensor, though the job listed them as run. The job now says that they could not be sent, so the platform (a version that reads the list) keeps what was found there before.
+- The job's result also lists, by host, the web checks of which not every request was answered. A group of templates that nuclei joined is not listed as a check.
+- Re-checking one finding on a confined sensor sends the check through the task's relay also when the job has no web scope. A check that cannot be sent is reported as such, never as fixed.
+- A re-check that made no request, or that only the task's relay answered, has no result: it says so, and is not listed as run.
+- An error page of the task's own relay (a refused path or destination, a port nothing answers on) no longer counts as the host's answer. Two kinds of web check never reach an `http://` target through the relay and are listed too: a template with a `Host` header of its own, and a request with a space in its address. A host with more unanswered checks than the list holds is a coverage gap (`checks_unanswered`).
+- When the id of a check without a result cannot be read from its template, the list counts as not complete: any check of the job may be the one.
+
+### Fixed: raw HTTP checks are sent from a confined sensor
+
+- Some checks that use raw HTTP did not send their requests through a confined sensor; they do now. A scan can send more checks than before; the requests per second and in flight to a host do not change. Scan again after the update to run them.
+- A scan no longer gives up on a healthy host because of the sensor's own limits (sdk-go 0.57.0).
+
+### Fixed: an edge in a read-only container starts without extra settings
+
+- The recon tools do not start when they cannot write a settings directory, so an edge with a read-only root file system restarted forever unless `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` pointed at a writable place. The edge now gives them a private directory under `/tmp` when the setting is missing and the home directory cannot be written. What you set yourself stays.
+
+### Fixed: a nuclei job over several hosts names every host it did not cover
+
+- A nuclei job over several hosts runs in parts. The hosts it could not cover in an earlier part were lost when a later part had some too; the run log now names those of every part.
+
+### Fixed: the one-line install command works on Docker 29
+
+- The command stopped with "Docker no longer has the image this command came from" on a host with Docker 29 and the classic image store (`overlay2`), which does not list an image without a tag. It now finds its image on Docker 28 and 29, with the classic and the containerd image store.
+- The image test and the release run the command on a Docker daemon of each kind.
+- An address that starts with `http://` gets one sentence: use the https address.
+
+### Fixed: a sensor finishes pairing when the platform's answer is lost
+
+- When the answer to a pairing step does not arrive, the sensor repeats that step, also after a restart. Before, a single-use enrollment token could be used up without a sensor to show for it.
+- Repeating the first step needs platform v0.36.2 or later. An older platform refuses the used token, as before; create a new one there.
+
 ## [v0.45.0] — 2026-12-23
 
 ### Upgrade notes: v0.45.0
