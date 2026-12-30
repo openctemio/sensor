@@ -2,6 +2,9 @@ package nuclei
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -94,5 +97,36 @@ func TestMergeResultsKeepsEveryGap(t *testing.T) {
 	m := mergeResults([]*core.ScanResult{a, b})
 	if len(m.CoverageGaps) != 2 || m.CoverageGapsTotal != 2 || len(a.CoverageGaps) != 1 {
 		t.Fatalf("merged %+v (%d); first result changed: %v", m.CoverageGaps, m.CoverageGapsTotal, a.CoverageGaps)
+	}
+}
+
+// Each wave of a task states the hosts it did not cover: those of an earlier
+// wave are not lost with the next one's.
+func TestWaves_KeepTheCoverageGapsOfEveryWave(t *testing.T) {
+	t.Setenv(toolrun.EnvRuntime, "")
+	bin := filepath.Join(t.TempDir(), "nuclei")
+	script := `#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -u) targets="$2";;
+    -l) targets="$(cat "$2")";;
+  esac
+  shift
+done
+for t in $targets; do echo "[INF] Skipped $t:443 from target list as found unresponsive 30 times" >&2; done
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var targets []string
+	for i := range 2 * TargetWaves {
+		targets = append(targets, fmt.Sprintf("203.0.113.%d", i+1))
+	}
+	res, err := scanner(bin).ScanTargets(context.Background(), targets, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.CoverageGaps) != len(targets) || res.CoverageGapsTotal != len(targets) {
+		t.Fatalf("%d gaps (total %d), want %d", len(res.CoverageGaps), res.CoverageGapsTotal, len(targets))
 	}
 }

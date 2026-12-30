@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/openctemio/sdk-go/pkg/core"
@@ -185,6 +186,9 @@ func runTool(ctx tool.Context, task tool.Task, _ json.RawMessage) error {
 	}
 	n := 0
 	rules := ruleSet{}
+	// The reports of a task are joined, and of a property the last one stays:
+	// each wave states the gaps of all waves so far.
+	var cover core.ScanResult
 	err := core.RunWaves(run, values, "", TargetWaves, func(wctx context.Context, wave []string) error {
 		res, err := sc.scanTargetsDirect(wctx, wave, opts)
 		if err != nil {
@@ -194,6 +198,8 @@ func runTool(ctx tool.Context, task tool.Task, _ json.RawMessage) error {
 			return tool.Failed(err)
 		}
 		n++
+		cover.AddCoverageGaps(res.CoverageGaps, res.CoverageGapsTotal)
+		res.CoverageGaps, res.CoverageGapsTotal = slices.Clone(cover.CoverageGaps), cover.CoverageGapsTotal
 		return emitResult(ctx, res, fmt.Sprintf("w%d-", n), rules)
 	}, func(v string) { ctx.TargetDone(byValue[v]) })
 	if err != nil && ctx.Err() != nil {
@@ -264,7 +270,7 @@ func emitResult(ctx tool.Context, res *core.ScanResult, idPrefix string, rules r
 		// reads them (toolrun takes them off the report).
 		reachobs.Attach(report, unresponsiveObs(res.CoverageGaps))
 		report.Metadata.CoverageType = ctis.CoveragePartial
-		ctx.Log().Warn("nuclei skipped unresponsive hosts", "hosts", res.CoverageGapsTotal)
+		ctx.Log().Warn("nuclei did not cover every host", "hosts", res.CoverageGapsTotal)
 	}
 	if report != nil {
 		if err := ctx.Emit().Report(report); err != nil {
