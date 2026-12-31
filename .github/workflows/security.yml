@@ -274,6 +274,8 @@ jobs:
           push: false
           load: true
           tags: openctemio-sensor:scan
+          provenance: false
+          sbom: false
           build-contexts: ${{ steps.bases.outputs.contexts }}
 
       - name: Run Trivy vulnerability scanner on Docker image
