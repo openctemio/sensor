@@ -248,6 +248,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Published image checks (self-test)
+        run: python3 .github/scripts/check_published_image_test.py
+
       - name: Actions are pinned to commit SHAs
         run: bash .github/scripts/check-action-pins.sh
 

@@ -29,7 +29,8 @@ the domain's hosts, reports raw answers, and ends a job after 80 seconds.
 
 The per-tool images (`-semgrep`, `-opengrep`, `-trivy`, `-betterleaks`, `-nuclei`) stay for one-shot and CI use.
 
-Every profile image (relay included) is multi-arch (linux/amd64, linux/arm64), carries an SBOM and a build provenance attestation, and
+Every profile image (relay included) is multi-arch (linux/amd64, linux/arm64), has a signed SPDX SBOM and signed build provenance (`gh attestation verify
+oci://ghcr.io/openctemio/sensor:<tag> -R openctemio/sensor`), and
 is signed with cosign keyless by the release workflow (verify it as the README shows). Each names its profile in the
 label `io.openctem.sensor.profile`.
 
