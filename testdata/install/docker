@@ -24,7 +24,21 @@ case "$1 ${2:-}" in
   'volume create') if has no-volume; then echo 'no space left on device' >&2; exit 1; fi; : >"$FAKE/volume-$3" ;;
   'volume rm') rm "$FAKE/volume-$3" ;;
   'rm -f') rm "$FAKE/container-$3" 2>/dev/null ;;
-  'run --rm') if has disk-full; then echo "The disk of this host is full: the sensor's data volume has no room." >&2; exit 1; fi ;;
+  'run --rm')
+    case " $* " in
+      *' --allow-private '* | *' --revoke-private '*)
+        for a in "$@"; do case "$a" in *:/etc/openctem) dir=${a%:/etc/openctem} ;; esac; done
+        case " $* " in
+          *' --revoke-private '*) rm -f "$dir/allow-private" ;;
+          *)
+            if has consent-denied; then echo 'permission denied' >&2; exit 1; fi
+            mkdir -p "$dir"; chmod 755 "$dir"; : >"$dir/allow-private"; chmod 644 "$dir/allow-private"
+            # Under user remapping the file is not root's own.
+            if has consent-remapped; then chmod 666 "$dir/allow-private"; fi ;;
+        esac
+        exit 0 ;;
+    esac
+    if has disk-full; then echo "The disk of this host is full: the sensor's data volume has no room." >&2; exit 1; fi ;;
   'run -d')
     : >"$FAKE/container-$4"
     for a in "$@"; do

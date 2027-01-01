@@ -60,9 +60,11 @@ var installSensorNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,99}$
 type installDeps struct {
 	check   func(context.Context, installPlan) error
 	dataDir string
+	// hostDir is the host's /etc/openctem as --allow-private sees it.
+	hostDir string
 }
 
-var defaultInstallDeps = installDeps{check: checkPlatform, dataDir: "/var/lib/openctem"}
+var defaultInstallDeps = installDeps{check: checkPlatform, dataDir: "/var/lib/openctem", hostDir: "/etc/openctem"}
 
 // installPlan is a parsed command line.
 type installPlan struct {

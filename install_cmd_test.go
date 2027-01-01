@@ -63,13 +63,20 @@ func TestInstall_GoldenScript(t *testing.T) {
 	if got != string(want) {
 		t.Fatalf("the install script changed; review it, then UPDATE_GOLDEN=1 go test . -run GoldenScript\n%s", got)
 	}
-	for _, never := range []string{"docker.sock", "sudo", "--privileged", "--cap-add", "unconfined", "curl", "/dev/tty", "</dev"} {
+	// sudo is named for the person to type, never run.
+	for _, line := range strings.Split(got, "\n") {
+		if strings.Contains(line, "sudo") && !strings.HasPrefix(strings.TrimSpace(line), "say ") {
+			t.Errorf("the script may run sudo: %q", line)
+		}
+	}
+	for _, never := range []string{"docker.sock", "--privileged", "--cap-add", "unconfined", "curl"} {
 		if strings.Contains(got, never) {
 			t.Errorf("the script says %q", never)
 		}
 	}
 	for _, must := range []string{"--read-only", "--cap-drop ALL", "--security-opt no-new-privileges:true", "--security-opt seccomp=",
-		"--tmpfs /tmp", "/etc/openctem:/etc/openctem:ro", "SENSOR_KILL_SWITCH_FILE=/etc/openctem/STOP", `--hostname "$(uname -n)"`} {
+		"--tmpfs /tmp", "/etc/openctem:/etc/openctem:ro", "SENSOR_KILL_SWITCH_FILE=/etc/openctem/STOP", `--hostname "$(uname -n)"`,
+		"consent_dir=/etc/openctem\n", "-user 0 ", "read -r answer </dev/tty"} {
 		if !strings.Contains(got, must) {
 			t.Errorf("the script lacks %q", must)
 		}
