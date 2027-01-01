@@ -1,0 +1,21 @@
+id: openctem-exposed-telegram-bot-token
+
+info:
+  name: Telegram bot token in a page
+  author: openctem
+  severity: high
+  description: |
+    The page serves a value in the format of a Telegram bot token. The value is matched
+    only: it is never used or sent anywhere, and it is masked in the result.
+  tags: exposure,token,telegram,openctem
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}"
+    extractors:
+      - type: regex
+        part: body
+        group: 1
+        regex:
+          - '\b([0-9]{8,10}:AA[a-zA-Z0-9_\-]{32,33})(?:[^a-zA-Z0-9_\-]|$)'

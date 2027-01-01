@@ -1,0 +1,47 @@
+id: openctem-mcp-inspector-detect
+
+info:
+  name: MCP Inspector exposed
+  author: openctem
+  severity: info
+  description: The web page of MCP Inspector, a developer tool, is reachable.
+  reference:
+    - https://github.com/modelcontextprotocol/inspector
+  tags: tech,mcp,anthropic,discovery,ai,openctem
+
+http:
+  # The page, then its script for the version: only a script named by a path
+  # on the target.
+  - method: GET
+    path:
+      - "{{BaseURL}}"
+      - "{{BaseURL}}{{js}}"
+    host-redirects: true
+    max-redirects: 2
+    extractors:
+      - type: regex
+        name: js
+        group: 1
+        part: body
+        internal: true
+        regex:
+          - 'src="(/[A-Za-z0-9_~\-][A-Za-z0-9_.~\-/]*\.js)"'
+      - type: regex
+        name: js
+        internal: true
+        part: header
+        group: 1
+        regex:
+          - 'HTTP(/)1'
+      - type: regex
+        name: version
+        group: 1
+        part: body
+        regex:
+          - 'const\s+version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)'
+    matchers:
+      - type: dsl
+        dsl:
+          - "contains(body_1, '<title>MCP Inspector')"
+          - "status_code_2 == 200"
+        condition: and

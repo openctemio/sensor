@@ -1,0 +1,21 @@
+id: openctem-exposed-rubygems-key
+
+info:
+  name: RubyGems API key in a page
+  author: openctem
+  severity: high
+  description: |
+    The page serves a value in the format of a RubyGems API key. The value is matched
+    only: it is never used or sent anywhere, and it is masked in the result.
+  tags: exposure,token,rubygems,openctem
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}"
+    extractors:
+      - type: regex
+        part: body
+        group: 1
+        regex:
+          - '\b(rubygems_[a-f0-9]{48})\b'

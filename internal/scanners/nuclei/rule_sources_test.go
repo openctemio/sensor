@@ -38,6 +38,7 @@ for a in "$@"; do
   if [ "$prev" = "-t" ]; then
     for f in "$a"/*.yaml; do
       [ -f "$f" ] || continue
+      case "${f##*/}" in openctem-*) continue ;; esac
       case "$f" in
         */platform/*) id=platform ;;
         *) id=mine ;;
@@ -142,8 +143,8 @@ func TestBothRunsOneInvocationWithSignedCustomTemplates(t *testing.T) {
 			tdirs = append(tdirs, args[i+1])
 		}
 	}
-	if len(tdirs) != 2 || tdirs[0] != own || !strings.Contains(tdirs[1], "nuclei-signed") {
-		t.Fatalf("-t %v: want the own set and the run's signed copies", tdirs)
+	if len(tdirs) != 3 || tdirs[0] != own || !strings.Contains(tdirs[1], "nuclei-signed") || !strings.Contains(tdirs[2], "nuclei-signed") {
+		t.Fatalf("-t %v: want the own set, the run's signed copies and its web checks", tdirs)
 	}
 	// SECURITY: the signed copies are in a private job directory.
 	jobfilestest.AssertUnderTaskRoot(t, tdirs[1])
