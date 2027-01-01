@@ -108,10 +108,22 @@ SENSOR_EDGE_PAIR_CODE=XXXX-XXXX-XXXX-XXXX
 EOF
 ```
 
-`docker logs openctem-edge` shows the check to compare in the console.
+`docker logs openctem-edge` shows the 12-digit check to type in the console.
 
-**On the relay sensor (inside your network).** Write a mailbox file with
-the relay's own credentials (0600) and point the sensor at it:
+**On the relay sensor (inside your network).** Add the bucket to its
+mailbox file with `edge-relay add`. It asks for the relay's own bucket keys at
+the terminal (there is no flag for them), writes the file and the keys 0600,
+keeps the other entries and says whether the sensor must restart. `--name` is
+the mailbox name of the link in the console.
+
+```bash
+sudo install -d -o 999 -g 999 -m 0700 /etc/openctem/edge
+docker run --rm -it --network none --read-only --cap-drop ALL --security-opt no-new-privileges -v /etc/openctem/edge:/etc/openctem/edge ghcr.io/openctemio/sensor:<version> edge-relay add --name edge --type s3 --endpoint https://s3.eu-west-1.amazonaws.com --region eu-west-1 --bucket openctem-edge --prefix site1
+```
+
+Add `--path-style` for a server that names buckets in the path, as most
+self-hosted ones do, and `--allow-private-endpoint` when the storage has a
+private address. The file it writes:
 
 ```json
 {
@@ -122,12 +134,14 @@ the relay's own credentials (0600) and point the sensor at it:
       "region": "eu-west-1",
       "bucket": "openctem-edge",
       "prefix": "site1",
-      "access_key_file": "/etc/openctem/edge/access_key",
-      "secret_key_file": "/etc/openctem/edge/secret_key"
+      "access_key_file": "/etc/openctem/edge/edge_access_key",
+      "secret_key_file": "/etc/openctem/edge/edge_secret_key"
     }
   }
 }
 ```
+
+Then point the sensor at it and restart it:
 
 ```bash
 -e SENSOR_EDGE_MAILBOXES=/etc/openctem/edge/mailboxes.json -v /etc/openctem/edge:/etc/openctem/edge:ro
@@ -258,7 +272,15 @@ EOF
 ```
 
 **6. The relay's mailbox file** (0600) names the outbox by its WireGuard
-address, its key file from step 3 and the certificate from step 2:
+address, its key file from step 3 and the certificate from step 2. On the
+relay host (the command prints the pin again):
+
+```bash
+sudo install -d -o 999 -g 999 -m 0700 /etc/openctem/edge
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges -v /etc/openctem/edge:/etc/openctem/edge -v openctem-sensor-data:/var/lib/openctem ghcr.io/openctemio/sensor:<version> edge-relay add --name edge --type outbox --url https://10.77.0.1:8443 --server-cert '<certificate printed by init>'
+```
+
+The file it writes:
 
 ```json
 {
@@ -325,8 +347,10 @@ edge). The edge deletes the pages the platform confirmed it applied.
 
 ## Pairing
 
-1. In the console, add the edge (Integrations, External scanning). It
-   shows a code and the command to run on the edge host.
+1. Add the edge in the platform. The console has no page for this yet: a
+   person who can manage integrations creates the link through the API
+   (`POST /api/v1/integrations/edge-links`). The answer holds the code, shown once, and
+   the commands to run.
 2. Run that command (`edge run` with `SENSOR_EDGE_PAIR_CODE` in the
    environment, passed through `--env-file /dev/stdin` so it is not in the
    shell history or the process list; use a pinned image version or digest,
@@ -338,11 +362,13 @@ edge). The edge deletes the pages the platform confirmed it applied.
    ```
      Check: 1234-5678-9012
 
-     Compare it with the check in the console, then approve there.
+     Type this check in the console to approve this edge.
    ```
 
-3. The console shows the same check. Approve only when it matches. The
-   first scope document follows and the edge starts.
+3. Approve the link by sending the check this host printed
+   (`POST /api/v1/integrations/edge-links/{id}/approve`). Read it from this host, not
+   from anywhere the platform or the mailbox shows it. The first scope
+   document follows and the edge starts.
 
 Codes expire after 30 minutes and work once. With
 `SENSOR_EDGE_PAIR=deny` on the edge host, a code from the environment (the
@@ -413,7 +439,7 @@ expiry, never a key.
 | What you see | Why, and what to do |
 |---|---|
 | `no pairing offer for this code in the mailbox yet` | The relay has not put the offer there yet (it does within a few minutes), the code expired, or the two sides use different buckets or prefixes. Check the relay's mailbox file, then run again. |
-| `waiting for the first scope document` | The edge is paired but not approved. Approve it in the console after comparing the check. |
+| `waiting for the first scope document` | The edge is paired but not approved. Approve it with the check the edge printed. |
 | `scope document not read` | The mailbox could not be read, or a document did not verify (another link's, or changed). The last good document stays in force. |
 | `a tool sandbox control is missing on this host` | Run the container with the sensor's seccomp profile (above) on Linux 5.13 or newer; until then only passive discovery runs. |
 | `subfinder is not in this image` | Use the default sensor image, not `-passive`, `-relay` or a per-tool image. |

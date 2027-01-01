@@ -62,7 +62,7 @@ func TestEdgePairPrintsCheckAndKeepsKeysPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Check: "+check) || !strings.Contains(out.String(), "Compare it with the check in the console, then approve there") {
+	if !strings.Contains(out.String(), "Check: "+check) || !strings.Contains(out.String(), "Type this check in the console to approve this edge") {
 		t.Fatalf("output does not show the console's check %s:\n%s", check, out.String())
 	}
 	for _, f := range []string{"sign.key", "enc.key", "state.json"} {
