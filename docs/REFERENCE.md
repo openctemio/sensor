@@ -1568,28 +1568,6 @@ in `internal/executor/target_security.go`):
   never on an edge, and never while the variable is `0`. IMDS, loopback, and
   CGNAT stay blocked regardless.
 
-### Private networks at install
-
-The script of `openctemio-sensor install` asks once, before it starts the
-sensor: may this host scan private networks? The answer is read from the
-host's terminal (`/dev/tty`) only. No flag, environment variable or join value
-answers it, and what was typed before the question is ignored.
-
-- Enter, `y` or `yes`: the script writes `/etc/openctem/allow-private`, as
-  root directly, otherwise with a short-lived container of the same image that
-  has no network and no capability and sees only `/etc/openctem`. No `sudo`,
-  no Docker socket.
-- Any other answer, or no terminal (such as a pipeline or a configuration
-  tool): private networks stay off, and the script prints the command that
-  allows them.
-- The file is there already: nothing is asked.
-- The written file would not count (such as Docker with user remapping): it is
-  removed and the command is printed.
-- The install fails afterwards: a file this run wrote is removed.
-
-A run that allocates a terminal but has nobody at it waits at the question.
-Compose, Kubernetes and Helm installs ask nothing and keep the written setting.
-
 Targets are checked according to the scanner that receives them. Network
 scanners (nuclei, the recon tools, and any scanner the sensor does not know)
 get the SSRF guard above. Code scanners (betterleaks, semgrep, trivy fs/config)
@@ -1627,6 +1605,28 @@ Additional guards on the vuln-scan path:
   `brute-force` and `default-login` template tags are excluded, the template must have a safe
   matcher, runs are bounded by timeout and rate-limited per asset, and every run
   is logged under its command id (the audit key).
+
+### Private networks at install
+
+The script of `openctemio-sensor install` asks once, before it starts the
+sensor: may this host scan private networks? The answer is read from the
+host's terminal (`/dev/tty`) only. No flag, environment variable or join value
+answers it, and what was typed before the question is ignored.
+
+- Enter, `y` or `yes`: the script writes `/etc/openctem/allow-private`, as
+  root directly, otherwise with a short-lived container of the same image that
+  has no network and no capability and sees only `/etc/openctem`. No `sudo`,
+  no Docker socket.
+- Any other answer, or no terminal (such as a pipeline or a configuration
+  tool): private networks stay off, and the script prints the command that
+  allows them.
+- The file is there already: nothing is asked.
+- The written file would not count (such as Docker with user remapping): it is
+  removed and the command is printed.
+- The install fails afterwards: a file this run wrote is removed.
+
+A run that allocates a terminal but has nobody at it waits at the question.
+Compose, Kubernetes and Helm installs ask nothing and keep the written setting.
 
 ### Reach outcomes
 
