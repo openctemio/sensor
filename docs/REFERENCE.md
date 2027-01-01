@@ -1745,6 +1745,24 @@ details or payment card numbers from the target. nuclei v3.11.1 drops an
 global matchers). Templates that prove a vulnerability with personal data
 still run; the platform masks e-mail addresses in every finding it stores.
 
+**Web templates contact only the target.** A template that takes a value from
+a page and puts it into a request to another host (also by writing it right
+after the target's address), or requests a URL the page names, does not run. A
+value written right after `{{BaseURL}}` or `{{RootURL}}` is accepted when it
+can only be a path: every writer of its name is a regex extractor whose value
+starts with a literal `/`.
+The same `-exclude-id` holds the templates of the pinned release that do this
+(`OffTargetTemplateIDs`), for every scan and re-verification, and no setting
+removes them. A run also checks the templates it loads (a content update, a
+mirror, a local directory, custom templates) and excludes, by id, those that do
+this, and by path (`-exclude-templates`) files it cannot read with certainty. A
+scan stops if such a path holds a comma, a quote or `*`: rename the file or
+directory. A re-verification of such a template ends as excluded by policy.
+The first run after the template set changes reads the full set: a few seconds
+of CPU and about 300 MB of memory. A value found by one of the excluded key
+templates is not reported by another template unless the set has one that only
+matches it.
+
 Custom templates (uploaded by a tenant admin on the platform) are not signed
 by ProjectDiscovery, so they are trusted another way.
 
