@@ -148,7 +148,7 @@ in its `sensor.env`.
 | Stop or start one | `./sensors.sh stop acme`, `./sensors.sh start acme` (key and queued results stay) |
 | Stop everything | `./sensors.sh down` (removes the containers, never the volumes) |
 | Follow one log | `./sensors.sh logs acme` |
-| Upgrade every sensor | `./sensors.sh upgrade [--self-update] vX.Y.Z`: resolves the tag to a digest, verifies the signature on that digest (cosign, keyless; a cosign container, itself pinned by digest, when cosign is not installed), pulls, fetches the release's seccomp profile, sets `SENSOR_VERSION` in `.env`, recreates the containers. Identity, outbox and content cache stay on the volumes; no sensor pairs again. |
+| Upgrade every sensor | `./sensors.sh upgrade [--self-update] vX.Y.Z`: resolves the tag to a digest, verifies the signature on that digest (cosign, keyless; a cosign container, itself pinned by digest, when cosign is not installed), pulls, fetches the release's seccomp profile, sets `SENSOR_VERSION` in `.env`, recreates the containers of the sensors that are running. A stopped sensor stays stopped (`start NAME` or `up` starts it on the new release); when no sensor runs, nothing is started. Identity, outbox and content cache stay on the volumes; no sensor pairs again. |
 | Stop one sensor's jobs | `touch sensors/acme/policy/STOP` (remove the file to resume) |
 | Re-pair one (new key, same sensor) | `./sensors.sh repair acme --pairing-code XXXX-XXXX` ([Re-pair a sensor](#re-pair-a-sensor)) |
 | Remove one | `./sensors.sh remove acme [--purge]` ([Remove a sensor](#remove-a-sensor)) |
@@ -219,7 +219,9 @@ stay), checks `docker compose config -q` (restoring the backups if it fails)
 and prints how many lines changed per file. It never touches `sensors/`,
 volumes or containers. A sensor whose `policy/sensor-policy.yaml` narrows scope
 keeps it only if its `sensor.env` has `SENSOR_LOCAL_POLICY=...`; the command
-names such sensors. `upgrade` offers the update when `compose.yaml` is from an
+names such sensors, and `upgrade --self-update` then stops without starting
+any sensor: add the line and start them (or start them without it, and they
+follow the platform's scope alone). `upgrade` offers the update when `compose.yaml` is from an
 older kit (a question on a terminal, a hint otherwise) and never runs it
 without `--self-update` or a yes. Releases before this feature have no signed
 kit files; update those by hand.

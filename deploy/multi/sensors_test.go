@@ -40,7 +40,7 @@ case "$1 $2" in
         # What compose would run: the digest recorded in .env, when there is one.
         d=$(sed -n 's/^SENSOR_IMAGE_DIGEST=//p' .env | tail -1)
         echo "ghcr.io/openctemio/sensor:$STUB_VERSION${d:+@$d}" ;;
-      *" --services "*) [ -n "${STUB_SERVICES:-}" ] && echo "$STUB_SERVICES" ;;
+      *" --services "*) printf '%b\n' "${STUB_SERVICES-acme\nbeta}" ;;
     esac ;;
   "image inspect")
     case " $* " in
@@ -48,7 +48,11 @@ case "$1 $2" in
       *) echo "nonroot" ;;
     esac ;;
   "compose logs") printf '%b\n' "${STUB_LOGS:-Paired: sensor ok}" ;;
-  "compose ps") echo "${STUB_STATE:-running}" ;;
+  "compose ps")
+    case " $* " in
+      *.Service*) printf '%b\n' "${STUB_PS-acme running\nbeta running}" ;;
+      *) echo "${STUB_STATE:-running}" ;;
+    esac ;;
 esac
 exit 0
 `
@@ -845,6 +849,98 @@ func TestUpgradeOffersSelfUpdateButNeverSilently(t *testing.T) {
 	if after, _ := os.ReadFile(filepath.Join(dir, "compose.yaml")); strings.Contains(string(after), "SENSOR_LOCAL_POLICY:") ||
 		!strings.Contains(string(after), "# new template marker") {
 		t.Error("upgrade --self-update did not update compose.yaml")
+	}
+}
+
+// upgradeKit is an older kit with a newer release to update to.
+func upgradeKit(t *testing.T, dir string) {
+	t.Helper()
+	legacyKit(t, dir)
+	newKit(t, "v0.99.0")
+	_ = os.WriteFile(filepath.Join(dir, "seccomp", "sensor-v0.99.0.json"), []byte(`{"defaultAction":"x"}`), 0o644)
+}
+
+// The new kit's compose.yaml no longer reads a policy file by default: a
+// sensor that narrowed itself must not be started without its limits.
+func TestUpgradeSelfUpdateStartsNothingWhenAPolicyWouldBeDropped(t *testing.T) {
+	for name, policy := range map[string]string{
+		"allow list": "targets:\n  allow:\n    - 203.0.113.0/24\n",
+		"deny list":  "targets:\n  deny:\n    - 203.0.113.7\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, run, calls := setup(t)
+			upgradeKit(t, dir)
+			_ = os.WriteFile(filepath.Join(dir, "sensors", "acme", "policy", "sensor-policy.yaml"),
+				[]byte("apiVersion: openctem.io/sensor-policy/v1\n"+policy), 0o644)
+			out, err := run("upgrade", "--self-update", "v0.99.0")
+			if err == nil {
+				t.Errorf("upgrade went on:\n%s", out)
+			}
+			if strings.Contains(calls(), "compose up") {
+				t.Errorf("sensors were started:\n%s", calls())
+			}
+			for _, want := range []string{"nothing was started", "SENSOR_LOCAL_POLICY=/etc/openctem/policy/sensor-policy.yaml", "sensors/acme/sensor.env"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("output lacks %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}
+
+func TestUpgradeSelfUpdateStartsWhenThePolicyIsNamed(t *testing.T) {
+	dir, run, calls := setup(t)
+	upgradeKit(t, dir)
+	pol := filepath.Join(dir, "sensors", "acme", "policy")
+	_ = os.WriteFile(filepath.Join(pol, "sensor-policy.yaml"), []byte("targets:\n  allow:\n    - 203.0.113.0/24\n"), 0o644)
+	env := filepath.Join(dir, "sensors", "acme", "sensor.env")
+	b, _ := os.ReadFile(env)
+	_ = os.WriteFile(env, append(b, []byte("SENSOR_LOCAL_POLICY=/etc/openctem/policy/sensor-policy.yaml\n")...), 0o600)
+	if out, err := run("upgrade", "--self-update", "v0.99.0"); err != nil {
+		t.Fatalf("upgrade: %v\n%s", err, out)
+	}
+	if !strings.Contains(calls(), "compose up -d --remove-orphans acme beta") {
+		t.Errorf("not started:\n%s", calls())
+	}
+}
+
+// A sensor someone stopped stays stopped: upgrading must not bring it back
+// to take jobs.
+func TestUpgradeLeavesStoppedSensorsStopped(t *testing.T) {
+	dir, run, calls := setup(t)
+	_ = os.WriteFile(filepath.Join(dir, "seccomp", "sensor-v0.99.0.json"), []byte(`{"defaultAction":"x"}`), 0o644)
+	t.Setenv("STUB_PS", "acme running\nbeta exited")
+	out, err := run("upgrade", "v0.99.0")
+	if err != nil {
+		t.Fatalf("upgrade: %v\n%s", err, out)
+	}
+	var up []string
+	for _, l := range strings.Split(calls(), "\n") {
+		if strings.HasPrefix(l, "compose up") {
+			up = append(up, l)
+		}
+	}
+	if len(up) != 1 || up[0] != "compose up -d --remove-orphans acme" {
+		t.Errorf("compose up calls: %q", up)
+	}
+	if !strings.Contains(out, "beta") || !strings.Contains(out, "./sensors.sh start") {
+		t.Errorf("does not say beta stayed stopped:\n%s", out)
+	}
+}
+
+func TestUpgradeWithNothingRunningStartsNothing(t *testing.T) {
+	dir, run, calls := setup(t)
+	_ = os.WriteFile(filepath.Join(dir, "seccomp", "sensor-v0.99.0.json"), []byte(`{"defaultAction":"x"}`), 0o644)
+	t.Setenv("STUB_PS", "")
+	out, err := run("upgrade", "v0.99.0")
+	if err != nil {
+		t.Fatalf("upgrade: %v\n%s", err, out)
+	}
+	if strings.Contains(calls(), "compose up") {
+		t.Errorf("started:\n%s", calls())
+	}
+	if !strings.Contains(out, "./sensors.sh up") {
+		t.Errorf("does not say how to start:\n%s", out)
 	}
 }
 
