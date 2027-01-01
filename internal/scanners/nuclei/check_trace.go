@@ -369,6 +369,9 @@ func (t *checkTrace) finish(ctx context.Context, ann annotation) []adapt.Gap {
 	_ = os.RemoveAll(t.dir)
 
 	tenant := tenantTemplateIDs(ann.tenantDir)
+	for _, id := range ann.sensor {
+		delete(tenant, id)
+	}
 	ids := make([]string, 0, len(t.templates))
 	byFile := make(map[string]string, len(t.templates))
 	unnamed := map[string]bool{}
@@ -442,7 +445,7 @@ func checkID(tpl string, roots []string, tenant map[string]bool) (id string, kno
 	if tenant[id] {
 		return core.TenantRuleID(id), known
 	}
-	return id, known
+	return publicCheckID(id), known
 }
 
 func templateFileID(path string, roots []string) string {

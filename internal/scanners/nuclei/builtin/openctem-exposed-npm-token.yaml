@@ -1,0 +1,21 @@
+id: openctem-exposed-npm-token
+
+info:
+  name: npm access token in a page
+  author: openctem
+  severity: high
+  description: |
+    The page serves a value in the format of a npm access token. The value is matched
+    only: it is never used or sent anywhere, and it is masked in the result.
+  tags: exposure,token,npm,openctem
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}"
+    extractors:
+      - type: regex
+        part: body
+        group: 1
+        regex:
+          - '\b(npm_[A-Za-z0-9]{36})\b'

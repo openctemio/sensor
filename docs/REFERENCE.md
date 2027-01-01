@@ -1768,6 +1768,40 @@ details or payment card numbers from the target. nuclei v3.11.1 drops an
 global matchers). Templates that prove a vulnerability with personal data
 still run; the platform masks e-mail addresses in every finding it stores.
 
+**Web templates contact only the target.** A template that takes a value from
+a page and puts it into a request to another host (also by writing it right
+after the target's address), or requests a URL the page names, does not run. A
+value written right after `{{BaseURL}}` or `{{RootURL}}` is accepted when it
+can only be a path: every writer of its name is a regex extractor whose value
+starts with a literal `/`.
+
+A scan of the sensor's own template set also runs the sensor's own checks for
+access keys served in a page (`openctem-exposed-*`: GitHub, GitLab, Mapbox,
+npm, RubyGems, Slack, SonarQube, Square, StackHawk, Telegram, Zenscrape,
+Zenserp). They read the page only and the value is masked in the result. It
+also asks for the source map of each script the page names by a path on the
+target (`openctem-exposed-sourcemap`), never of a script on another host. A
+scan that selects templates or workflows runs only those.
+
+The same scan runs the sensor's own versions of CVE-2025-29927,
+CVE-2025-49596, CVE-2025-54125, CVE-2026-4257 and `mcp-inspector-detect`, whose
+public templates do not run. They are reported under those ids, a
+re-verification of such a finding runs the sensor's version, and `-exclude-id`
+of the public id excludes it. A page value is used only as a path on the
+target. The CVE-2025-29927 version tries the front page and the first five
+paths it links; the CVE-2025-49596 version reads the version number only.
+The same `-exclude-id` holds the templates of the pinned release that do this
+(`OffTargetTemplateIDs`), for every scan and re-verification, and no setting
+removes them. A run also checks the templates it loads (a content update, a
+mirror, a local directory, custom templates) and excludes, by id, those that do
+this, and by path (`-exclude-templates`) files it cannot read with certainty. A
+scan stops if such a path holds a comma, a quote or `*`: rename the file or
+directory. A re-verification of such a template ends as excluded by policy.
+The first run after the template set changes reads the full set: a few seconds
+of CPU and about 300 MB of memory. A value found by one of the excluded key
+templates is not reported by another template unless the set has one that only
+matches it.
+
 Custom templates (uploaded by a tenant admin on the platform) are not signed
 by ProjectDiscovery, so they are trusted another way.
 

@@ -1,0 +1,22 @@
+id: openctem-exposed-sonar-token
+
+info:
+  name: SonarQube or SonarCloud token in a page
+  author: openctem
+  severity: high
+  description: |
+    The page serves a value in the format of a SonarQube or SonarCloud token. The value is matched
+    only: it is never used or sent anywhere, and it is masked in the result.
+  tags: exposure,token,sonar,openctem
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}"
+    extractors:
+      - type: regex
+        part: body
+        group: 1
+        regex:
+          - '\b(sq[apu]_[a-f0-9]{40})\b'
+          - '(?i)sonar[\w.\-/?&]{0,40}["'' ]{0,2}[:=]["'' ]{0,3}([a-f0-9]{40})\b'
