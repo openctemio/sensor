@@ -16,6 +16,115 @@ Unreleased changes are kept one file per change in
 
 ## [Unreleased]
 
+## [v0.47.0] — 2027-01-01
+
+### Security
+
+- A tool reads only the content packs of its own task. Where the tool sandbox does not limit which files a tool reads (`SENSOR_SANDBOX=off`, no Landlock, not Linux), the sensor says so once at start and works as before.
+
+### Security: upgrading a kit never starts a sensor without its local policy
+
+- `sensors.sh upgrade --self-update` (and a yes to the update question) now
+  stops without starting any sensor when a sensor's policy file narrows scope
+  and its `sensor.env` does not name it. Add the line the message names, then
+  start the sensors. This applies once the kit's `sensors.sh` has this change:
+  with an older kit, run `self-update` first and check each policy file before
+  you start a sensor.
+
+### Security: web templates contact only the target
+
+- A web scan template that takes a value from a page no longer sends it to a
+  host other than the target. Such templates are excluded from every scan and
+  re-verification, and no setting brings them back. This also applies to
+  updated, local and custom template sets, which are checked when they run.
+- Behaviour change: the excluded templates report nothing, including the key
+  checks among them and some checks that append a value from the page to the
+  target's address. Such a check still runs where the value can only be a
+  path. Organization templates that send page values to another
+  host no longer run.
+- A template file that cannot be read with certainty is excluded too. A scan
+  stops if such a file's path cannot be passed to the scanner; rename it.
+- The first run after the template set changes reads its templates: a few
+  seconds of CPU and about 300 MB of memory.
+
+### Behaviour change: the install script asks whether this host may scan private networks
+
+- The script of `openctemio-sensor install ... | sh` asks one question on the
+  host's terminal, and Enter means yes: the sensor may then scan private
+  networks (`/etc/openctem/allow-private`). Answer `n` to keep them off.
+- Without a terminal (a pipeline, a configuration tool) nothing is asked and
+  private networks stay off, as before. No flag, variable or join value
+  answers the question.
+
+### Behaviour change: job slots follow what the tools really use
+
+- After 5 measured jobs of a tool, its measured CPU time and peak memory size the job slots instead of the built-in estimates. A small host may run more jobs at once, up to the configured limit. Set `SENSOR_MAX_JOBS` to keep fewer.
+- A job killed for lack of memory raises that tool's memory figure.
+
+### Behaviour change: upgrade leaves stopped sensors stopped
+
+- `sensors.sh upgrade` recreates only the sensors that are running. Start a
+  stopped one with `./sensors.sh start NAME`. After `./sensors.sh down` no
+  sensor runs, so `upgrade` starts none: use `./sensors.sh up`.
+
+### Added: `edge-relay add` writes the relay sensor's mailbox file
+
+- On the host of the sensor inside your network, `openctemio-sensor edge-relay
+  add` adds one mailbox (bucket, outbox or folder) to the file
+  `SENSOR_EDGE_MAILBOXES` names. Bucket keys are typed at the terminal and are
+  never flags; files are 0600; other entries are kept; it says whether the
+  sensor must restart.
+
+### Added: checks for access keys served in a page
+
+- Web scans of the sensor's own template set report GitHub, GitLab, Mapbox,
+  npm, RubyGems, Slack, SonarQube, Square, StackHawk, Telegram, Zenscrape and
+  Zenserp keys served in a page. The checks read the page only, and the value
+  is masked in the result.
+
+### Added: target-only versions of five web checks
+
+- Web scans of the sensor's own template set run the sensor's own versions of
+  CVE-2025-29927, CVE-2025-49596, CVE-2025-54125, CVE-2026-4257 and
+  mcp-inspector-detect. They ask only the target. Findings carry the same ids
+  as before, and excluding one of these ids also excludes the sensor's version.
+- The CVE-2025-49596 version reports the affected version of MCP Inspector; it
+  runs nothing on the target.
+
+### Added: check for JavaScript source maps served next to a script
+
+- Web scans of the sensor's own template set report a script of the page whose
+  source map is served next to it. Only scripts named by a path on the target
+  are asked for; a script on another host is not requested.
+
+### Added: a run says which templates it withheld
+
+- A scan logs once how many templates it withheld because they send page
+  values away from the target, with their ids.
+
+### Changed: image provenance and SBOM are signed attestations
+
+- The images no longer carry buildx attestations inside the index, so
+  `docker buildx imagetools inspect` shows none. Verify provenance with
+  `gh attestation verify` and the SBOM of a platform image with
+  `cosign verify-attestation --type spdxjson`.
+
+### Changed: pairing asks you to type the check
+
+- `edge pair` and `edge run` now tell you to type the printed check in the
+  console, and `docs/EDGE.md` no longer names a console page that does not
+  exist.
+
+### Changed: content updates are lighter on the platform
+
+- A content pack that changed much is downloaded in one request instead of one request for each file.
+- When the platform answers a content request with `429`, the sensor waits as `Retry-After` says, within fixed bounds, and asks again instead of giving up the update.
+
+### Documentation
+
+- `docs/REFERENCE.md` no longer mentions a `doctor` command, which does not
+  exist.
+
 ## [v0.46.0] — 2026-12-30
 
 ### Added: a health check
