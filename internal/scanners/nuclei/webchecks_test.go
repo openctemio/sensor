@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/openctemio/sdk-go/pkg/core"
@@ -40,9 +42,11 @@ func keySamples() map[string]struct{ page, value, not string } {
 	return s
 }
 
+const sourceMapID = "openctem-exposed-sourcemap"
+
 func TestWebKeyChecksMatchTheirFormat(t *testing.T) {
 	samples := keySamples()
-	ids := webCheckIDs()
+	ids := slices.DeleteFunc(webCheckIDs(), func(id string) bool { return id == sourceMapID })
 	if len(ids) != len(samples) {
 		t.Fatalf("web checks = %d, samples = %d", len(ids), len(samples))
 	}
@@ -170,5 +174,59 @@ func TestRealNucleiExposedKeyChecks(t *testing.T) {
 		if p != "GET /" {
 			t.Errorf("the target was also asked %q", p)
 		}
+	}
+}
+
+// With the real nuclei: a source map next to a script of the target is
+// reported, and a script on another host is never asked for.
+func TestRealNucleiSourceMapStaysOnTarget(t *testing.T) {
+	bin := os.Getenv("NUCLEI_REAL_BIN")
+	if bin == "" {
+		t.Skip("NUCLEI_REAL_BIN is not set")
+	}
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
+	defer other.Close()
+	away := strings.TrimPrefix(other.URL, "http://")
+	for name, tc := range map[string]struct {
+		script string
+		served bool
+		want   bool
+	}{
+		"absolute path":     {"/static/app.js", true, true},
+		"relative path":     {"static/app.js", true, true},
+		"second script":     {`/static/vendor.js"></script><script src="/static/app.js`, true, true},
+		"no map":            {"/static/app.js", false, false},
+		"another host":      {"//" + away + "/static/app.js", true, false},
+		"another host, url": {other.URL + "/static/app.js", true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == "/":
+					_, _ = w.Write([]byte(`<script src="` + tc.script + `"></script>`))
+				case r.URL.Path == "/static/app.js.map" && tc.served:
+					_, _ = w.Write([]byte(`{"version":3,"sources":["a.ts"],"mappings":"AAAA"}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer target.Close()
+			set := platformSet(t)
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("OPENCTEM_EGRESS_PROXY", "")
+			s := NewScanner()
+			s.Binary, s.TemplateDir, s.DisableUpdateCheck = bin, set, true
+			res, err := s.Scan(context.Background(), target.URL, &core.ScanOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(res.RawOutput), `"`+sourceMapID+`"`); got != tc.want {
+				t.Errorf("reported = %v, want %v: %s", got, tc.want, res.RawOutput)
+			}
+		})
+	}
+	if n := elsewhere.Load(); n != 0 {
+		t.Errorf("the other server got %d requests", n)
 	}
 }

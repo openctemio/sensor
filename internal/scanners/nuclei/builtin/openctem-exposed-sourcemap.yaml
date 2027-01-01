@@ -1,0 +1,40 @@
+id: openctem-exposed-sourcemap
+
+info:
+  name: JavaScript source map served
+  author: openctem
+  severity: low
+  description: |
+    A script of the page has its source map next to it, which discloses the
+    original source. Only the target is asked: the map of a script named by a
+    path on the target, never an address the page names on another host.
+  tags: exposure,sourcemap,javascript,openctem
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}"
+    iterate-all: true
+    extractors:
+      - type: regex
+        name: script
+        internal: true
+        part: body
+        group: 1
+        regex:
+          - 'src=["'']/?((?:[A-Za-z0-9_~\-][A-Za-z0-9_.~\-]*/)*[A-Za-z0-9_.~\-]+\.js)["''?]'
+
+  - method: GET
+    path:
+      - "{{RootURL}}/{{script}}.map"
+    matchers-condition: and
+    matchers:
+      - type: status
+        status:
+          - 200
+      - type: word
+        part: body
+        words:
+          - '"version":3'
+          - '"mappings":'
+        condition: and

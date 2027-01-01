@@ -1755,7 +1755,9 @@ starts with a literal `/`.
 A scan of the sensor's own template set also runs the sensor's own checks for
 access keys served in a page (`openctem-exposed-*`: GitHub, GitLab, Mapbox,
 npm, RubyGems, Slack, SonarQube, Square, StackHawk, Telegram, Zenscrape,
-Zenserp). They read the page only and the value is masked in the result. A
+Zenserp). They read the page only and the value is masked in the result. It
+also asks for the source map of each script the page names by a path on the
+target (`openctem-exposed-sourcemap`), never of a script on another host. A
 scan that selects templates or workflows runs only those.
 The same `-exclude-id` holds the templates of the pinned release that do this
 (`OffTargetTemplateIDs`), for every scan and re-verification, and no setting
