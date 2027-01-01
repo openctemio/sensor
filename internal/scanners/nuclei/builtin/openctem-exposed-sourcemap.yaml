@@ -11,9 +11,12 @@ info:
   tags: exposure,sourcemap,javascript,openctem
 
 http:
+  # One request block: iterate-all goes through every script of the page only
+  # for requests of the block that reads them.
   - method: GET
     path:
       - "{{BaseURL}}"
+      - "{{RootURL}}/{{script}}.map"
     iterate-all: true
     extractors:
       - type: regex
@@ -23,10 +26,6 @@ http:
         group: 1
         regex:
           - 'src=["'']/?((?:[A-Za-z0-9_~\-][A-Za-z0-9_.~\-]*/)*[A-Za-z0-9_.~\-]+\.js)["''?]'
-
-  - method: GET
-    path:
-      - "{{RootURL}}/{{script}}.map"
     matchers-condition: and
     matchers:
       - type: status
