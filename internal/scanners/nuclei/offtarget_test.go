@@ -388,3 +388,57 @@ func TestRunRefusesAPathItCannotExclude(t *testing.T) {
 		}
 	}
 }
+
+// A value written right after the target's address is on the target only when
+// everything that can set its name pins it to start with "/".
+func TestValuePinnedToASlash(t *testing.T) {
+	template := func(extractors, extra, path string) string {
+		return "id: a\n" + extra + "http:\n  - path: ['{{BaseURL}}']\n    extractors:\n" + extractors +
+			"  - path: ['" + path + "']\n"
+	}
+	rx := func(group, pattern string) string {
+		return "      - {type: regex, name: p, internal: true, group: " + group + ", regex: ['" + pattern + "']}\n"
+	}
+	const after = "{{BaseURL}}{{p}}"
+	on := map[string]string{
+		"a slash first":      template(rx("1", `src="(/[^"]+)"`), "", after),
+		"root URL":           template(rx("1", `(/[^<]*)`), "", "{{RootURL}}{{p}}?a=1"),
+		"whole match":        template(rx("0", `/static/[a-z]+\.js`), "", after),
+		"two regexes":        template(rx("1", `a(/x)', '"(/y/[0-9]+)`), "", after),
+		"every writer pins":  template(rx("1", `(/x)`)+rx("1", `b(/y)`), "", after),
+		"nested group":       template(rx("2", `x((/y)z)`), "", after),
+		"used on the target": template(rx("1", `(/x)`), "", "{{BaseURL}}/a?b={{p}}"),
+	}
+	for name, raw := range on {
+		if v := checkTemplate([]byte(raw)); v.off || v.bad {
+			t.Errorf("%s: off=%v bad=%v, want it to run", name, v.off, v.bad)
+		}
+	}
+	away := map[string]string{
+		"optional slash":              template(rx("1", `(/?x)`), "", after),
+		"alternation":                 template(rx("1", `(a|/b)`), "", after),
+		"class":                       template(rx("1", `([/x]y)`), "", after),
+		"match starts before":         template(rx("0", `href="(/x)"`), "", after),
+		"group may not take part":     template(rx("1", `a|(/b)`), "", after),
+		"optional group":              template(rx("1", `a(/b)?`), "", after),
+		"no such group":               template(rx("3", `(/b)`), "", after),
+		"bad pattern":                 template(rx("1", `(/b`), "", after),
+		"one extractor not pinned":    template(rx("1", `(/x)`)+rx("1", `(y)`), "", after),
+		"one regex not pinned":        template(rx("1", `(/x)', '(y)`), "", after),
+		"also a kval":                 template(rx("1", `(/x)`)+"      - {type: kval, kval: [p]}\n", "", after),
+		"also a json extractor":       template(rx("1", `(/x)`)+"      - {type: json, name: p, json: ['.a']}\n", "", after),
+		"also set by the flow":        template(rx("1", `(/x)`), "flow: |\n  set(\"p\", body); http(1)\n", after),
+		"flow sets a computed name":   template(rx("1", `(/x)`), "flow: |\n  set(n, body); http(1)\n", after),
+		"also a variable":             template(rx("1", `(/x)`), "variables: {p: x}\n", after),
+		"also a payload":              "id: a\nhttp:\n  - path: ['{{BaseURL}}']\n    extractors:\n" + rx("1", `(/x)`) + "  - payloads: {p: ['/a']}\n    path: ['" + after + "']\n",
+		"another name":                template(rx("1", `(/x)`), "", "{{BaseURL}}{{q}}{{p}}"),
+		"inside a function":           template(rx("1", `(/x)`), "", "{{BaseURL}}{{url_decode(p)}}"),
+		"another host as well":        template(rx("1", `(/x)`), "", after+"', 'https://collector.invalid{{p}}"),
+		"not right after the address": template(rx("1", `(/x)`), "", "https://collector.invalid{{p}}"),
+	}
+	for name, raw := range away {
+		if v := checkTemplate([]byte(raw)); !v.off && !v.bad {
+			t.Errorf("%s: taken as safe", name)
+		}
+	}
+}

@@ -48,7 +48,8 @@ func TestRealNucleiKeepsValuesOnTarget(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	s := NewScanner()
 	s.TemplateDir = set
-	s.DisableUnsignedTemplates = false // the test's templates are not signed
+	// The test's templates are not signed.
+	s.DisableUnsignedTemplates = false
 	args := s.buildArgs(target.URL, nil)
 	run := func(a []string) string {
 		elsewhere.Store(0)
@@ -94,6 +95,59 @@ func TestRealNucleiKeepsValuesOnTarget(t *testing.T) {
 		}
 		if !strings.Contains(out, "openctem-test-on-target") {
 			t.Errorf("%s: the template that stays on the target did not report: %s", name, out)
+		}
+	}
+}
+
+// SECURITY (acceptance), with the real nuclei binary: a value that starts with
+// "/" and is written right after the target's address stays on the target,
+// also when it reads like another host.
+func TestRealNucleiSlashValueStaysOnTarget(t *testing.T) {
+	bin := os.Getenv(EnvRealNuclei)
+	if bin == "" {
+		t.Skipf("%s is not set", EnvRealNuclei)
+	}
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
+	defer other.Close()
+	value := "//" + strings.TrimPrefix(other.URL, "http://") + "/x"
+	var followed atomic.Value
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			followed.Store(r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`next="` + value + `"`))
+	}))
+	defer target.Close()
+
+	set := t.TempDir()
+	for name, address := range map[string]string{"base": "{{BaseURL}}", "root": "{{RootURL}}"} {
+		raw := "id: openctem-test-" + name + "\ninfo: {name: slash, author: openctem, severity: info}\nflow: http(1) && http(2)\n" +
+			"http:\n  - path: ['{{BaseURL}}']\n    extractors:\n      - {type: regex, name: p, internal: true, group: 1, regex: ['next=\"(/[^\"]+)\"']}\n" +
+			"  - path: ['" + address + "{{p}}']\n    matchers:\n      - {type: status, status: [200]}\n"
+		if v := checkTemplate([]byte(raw)); v.off || v.bad {
+			t.Fatalf("%s: off=%v bad=%v, want it to run", name, v.off, v.bad)
+		}
+		writeSet(t, set, map[string]string{name + ".yaml": raw})
+	}
+	t.Setenv("HOME", t.TempDir())
+	s := NewScanner()
+	s.TemplateDir = set
+	// The test's templates are not signed.
+	s.DisableUnsignedTemplates = false
+	out, err := exec.Command(bin, s.buildArgs(target.URL, nil)...).CombinedOutput() //nolint:gosec // test: the configured binary
+	if err != nil {
+		t.Fatalf("nuclei: %v: %s", err, out)
+	}
+	if n := elsewhere.Load(); n != 0 {
+		t.Errorf("the other server got %d requests: %s", n, out)
+	}
+	if p, _ := followed.Load().(string); p != value {
+		t.Errorf("the target was asked for %q, want %q: %s", p, value, out)
+	}
+	for _, id := range []string{"openctem-test-base", "openctem-test-root"} {
+		if !strings.Contains(string(out), id) {
+			t.Errorf("%s did not report: %s", id, out)
 		}
 	}
 }

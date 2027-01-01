@@ -51,10 +51,9 @@ var OffTargetTemplateIDs = []string{
 	"CVE-2017-8046",
 	"webpack-sourcemap",
 	// A value taken from a page is written right after the target's address,
-	// where it is read as part of the host.
+	// where it is read as part of the host, and is not shown to start with
+	// "/" (offtarget_slash.go).
 	"CVE-2021-4073",
-	"CVE-2022-1692",
-	"CVE-2024-34351",
 	"CVE-2025-29927",
 	"CVE-2025-49596",
 	"CVE-2025-54125",
@@ -322,6 +321,7 @@ type templateCheck struct {
 	page     map[string]bool // set from a response (extractors, flow's set)
 	static   map[string]bool // variables and payload lists built from safe names
 	payloads map[string]any  // payload lists by name
+	slash    map[string]bool // page values that start with "/" (slashNames)
 	// selfContained: the template names its own URLs, there is no target.
 	selfContained bool
 }
@@ -329,7 +329,7 @@ type templateCheck struct {
 func newTemplateCheck(doc map[string]any) *templateCheck {
 	selfContained, _ := boolValue(doc["self-contained"])
 	c := &templateCheck{page: map[string]bool{}, static: map[string]bool{}, payloads: map[string]any{},
-		selfContained: selfContained}
+		slash: slashNames(doc), selfContained: selfContained}
 	if flow, ok := doc["flow"].(string); ok {
 		for _, m := range setCallRe.FindAllStringSubmatch(flow, -1) {
 			c.page[m[1]] = true
@@ -431,6 +431,10 @@ func (c *templateCheck) onTarget(dest string) bool {
 	}
 	if loc := baseRe.FindStringIndex(dest); loc != nil {
 		rest := dest[loc[1]:]
+		// A value that is always a path ends the host where it starts.
+		if m := leadingNameRe.FindStringSubmatch(rest); m != nil && c.slash[m[1]] {
+			return true
+		}
 		// Only what cannot lengthen or replace the host may follow.
 		if rest != "" && !strings.ContainsRune("/?#:{%&;", rune(rest[0])) {
 			return false

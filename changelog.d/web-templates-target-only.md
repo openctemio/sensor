@@ -6,7 +6,8 @@
   updated, local and custom template sets, which are checked when they run.
 - Behaviour change: the excluded templates report nothing, including the key
   checks among them and some checks that append a value from the page to the
-  target's address. Organization templates that send page values to another
+  target's address. Such a check still runs where the value can only be a
+  path. Organization templates that send page values to another
   host no longer run.
 - A template file that cannot be read with certainty is excluded too. A scan
   stops if such a file's path cannot be passed to the scanner; rename it.
