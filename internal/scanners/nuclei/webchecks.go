@@ -62,6 +62,21 @@ func maskWebCheck(fields map[string]json.RawMessage) bool {
 	return true
 }
 
+// maskWebCheckResults is maskWebCheck for the parsed results of a re-check,
+// which become its evidence: the attempts as well as the matches.
+func maskWebCheckResults(results []statusResult) {
+	for i := range results {
+		r := &results[i].Result
+		if !isWebCheck(r.TemplateID) {
+			continue
+		}
+		r.Request = redactText(r.Request, r.ExtractedResults)
+		r.CurlCommand = redactText(r.CurlCommand, r.ExtractedResults)
+		r.Response = redactResponse(r.Response, []string{"exposure"}, r.ExtractedResults)
+		r.ExtractedResults = maskExtracted(r.ExtractedResults)
+	}
+}
+
 // webCheckIDs are the built-in checks a scan runs by itself.
 func webCheckIDs() []string {
 	return slices.DeleteFunc(BuiltinTemplateIDs(), func(id string) bool { return !isWebCheck(id) })

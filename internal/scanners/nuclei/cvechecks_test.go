@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,7 +71,7 @@ var standIns = map[string]struct {
 				_, _ = w.Write([]byte(`<error>not allowed</error>`))
 				return
 			}
-			_, _ = w.Write([]byte(`<users><property><author>x</author><email>someone@example.com</email></property></users>`))
+			_, _ = w.Write([]byte(profileXML))
 		}
 	}},
 	"supsystic prefill, page by id":   {"CVE-2026-4257", "cve-2026-4257", supsystic("/?page_id=41", "41")},
@@ -266,5 +267,141 @@ func TestRealNucleiReplacedCheckNamedByAScan(t *testing.T) {
 	}
 	if strings.Contains(string(res.RawOutput), "tenant:") {
 		t.Errorf("labelled as an organization template: %s", res.RawOutput)
+	}
+}
+
+// An invented profile, as the XML view shows it.
+const (
+	profileHash = "hash:SHA-512:0000000000000000:11111111111111111111"
+	profileMail = "someone@example.com"
+	profileXML  = `<users><property><author>x</author><password>` + profileHash +
+		`</password><email>` + profileMail + `</email></property></users>`
+)
+
+// None of the sensor's own checks follows a redirect to another host.
+func TestBuiltinChecksDoNotFollowAnyRedirect(t *testing.T) {
+	anyHost := regexp.MustCompile(`(?m)^\s*redirects:\s*true`)
+	for _, id := range BuiltinTemplateIDs() {
+		raw, _ := BuiltinTemplate(id)
+		if anyHost.Match(raw) {
+			t.Errorf("%s follows redirects to any host (use host-redirects)", id)
+		}
+	}
+}
+
+// With the real nuclei: a front page that redirects to another server does
+// not take any check there.
+func TestRealNucleiReplacedCheckKeepsRedirectsOnTarget(t *testing.T) {
+	bin := os.Getenv("NUCLEI_REAL_BIN")
+	if bin == "" {
+		t.Skip("NUCLEI_REAL_BIN is not set")
+	}
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
+	defer other.Close()
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/landing", http.StatusFound)
+	}))
+	defer target.Close()
+	set := platformSet(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("OPENCTEM_EGRESS_PROXY", "")
+	s := NewScanner()
+	s.Binary, s.TemplateDir, s.DisableUpdateCheck = bin, set, true
+	// Only the sensor's own checks: the stand-in set is not under test.
+	s.BuiltinIDs = webCheckIDs()
+	if _, err := s.Scan(context.Background(), target.URL, &core.ScanOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := elsewhere.Load(); n != 0 {
+		t.Errorf("the other server got %d requests", n)
+	}
+}
+
+// With the real nuclei: what a profile page holds does not leave the sensor,
+// from a scan or from a re-check, whether or not the check matched.
+func TestRealNucleiProfileStaysOnSensor(t *testing.T) {
+	bin := os.Getenv("NUCLEI_REAL_BIN")
+	if bin == "" {
+		t.Skip("NUCLEI_REAL_BIN is not set")
+	}
+	for name, tc := range map[string]struct {
+		body string
+		want ValidateOutcome
+	}{
+		"matched":     {profileXML, OutcomeDetected},
+		"not matched": {strings.ReplaceAll(profileXML, "author", "other"), OutcomeNotDetected},
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/xml")
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer target.Close()
+			set := platformSet(t)
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("OPENCTEM_EGRESS_PROXY", "")
+			check := func(path, out string) {
+				for _, secret := range []string{profileHash, profileMail} {
+					if strings.Contains(out, secret) {
+						t.Errorf("%s: %q leaves the sensor: %s", path, secret, out)
+					}
+				}
+			}
+			s := NewScanner()
+			s.Binary, s.TemplateDir, s.DisableUpdateCheck = bin, set, true
+			res, err := s.Scan(context.Background(), target.URL, &core.ScanOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := reportedLine(res.RawOutput, "CVE-2025-54125") != nil; got != (tc.want == OutcomeDetected) {
+				t.Fatalf("scan reported = %v: %s", got, res.RawOutput)
+			}
+			check("scan", string(res.RawOutput))
+			if tc.want == OutcomeDetected {
+				check("report", string(parse(t, res.RawOutput)))
+			}
+			verdict, err := ValidateSingleTemplate(context.Background(), ValidateOptions{
+				Binary: bin, Target: target.URL, TemplateID: "CVE-2025-54125", TemplatesDir: set,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if verdict.Outcome != tc.want || len(verdict.EvidenceItems) == 0 {
+				t.Fatalf("outcome %s with %d evidence items, want %s: %s",
+					verdict.Outcome, len(verdict.EvidenceItems), tc.want, verdict.Summary)
+			}
+			raw, err := json.Marshal(verdict)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check("re-check", string(raw))
+		})
+	}
+}
+
+// A re-check of a key finding masks the key, like the scan that found it.
+func TestValidateResultMasksWebChecks(t *testing.T) {
+	const key = "ghp_0000000000000000000000000000INVENTED"
+	line, err := json.Marshal(map[string]any{
+		"template-id": "openctem-exposed-github-token", "matched-at": "http://target.invalid/",
+		"matcher-status": true, "type": "http", "extracted-results": []string{key},
+		"request":  "GET / HTTP/1.1\r\nHost: target.invalid\r\n\r\n",
+		"response": "HTTP/1.1 200 OK\r\n\r\nkey = " + key,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := ValidateSingleTemplateResult(&core.ExecResult{Stdout: line}, nil,
+		ValidateOptions{TemplateID: "openctem-exposed-github-token", Target: "http://target.invalid/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != OutcomeDetected || strings.Contains(string(raw), key) {
+		t.Errorf("outcome %s, result %s", res.Outcome, raw)
 	}
 }

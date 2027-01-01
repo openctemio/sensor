@@ -541,6 +541,8 @@ func ValidateSingleTemplateResult(res *core.ExecResult, err error, opts Validate
 		}, nil
 	}
 
+	maskWebCheckResults(results)
+
 	// With -ms every request gives a line: matches, attempts that did not
 	// match and requests that failed.
 	matches, attempts, failures := splitResults(results)
