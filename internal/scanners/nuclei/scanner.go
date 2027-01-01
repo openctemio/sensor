@@ -507,6 +507,9 @@ func (s *Scanner) execute(ctx context.Context, target, listFile string, opts *co
 			fmt.Printf("[nuclei] Warning: template update failed: %v\n", err)
 		}
 	}
+	if err := s.refuseUnexcludable(opts); err != nil {
+		return nil, err
+	}
 	env, cleanup, err := s.runEnv()
 	if err != nil {
 		return nil, err

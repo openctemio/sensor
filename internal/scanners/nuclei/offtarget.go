@@ -9,8 +9,13 @@ package nuclei
 // the templates it loads with the same rule (excludedFrom).
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -45,6 +50,18 @@ var OffTargetTemplateIDs = []string{
 	// A URL taken from a page is requested, whatever host it names.
 	"CVE-2017-8046",
 	"webpack-sourcemap",
+	// A value taken from a page is written right after the target's address,
+	// where it is read as part of the host.
+	"CVE-2021-4073",
+	"CVE-2022-1692",
+	"CVE-2024-34351",
+	"CVE-2025-29927",
+	"CVE-2025-49596",
+	"CVE-2025-54125",
+	"CVE-2026-4257",
+	"aem-custom-script",
+	"directory-listing",
+	"mcp-inspector-detect",
 	// Self-contained and code templates, which the sensor's runs never
 	// enable; listed so that no way of selecting one brings it in.
 	"atechmedia-codebase-login-check",
@@ -81,26 +98,201 @@ func checkTemplateFile(path string) offTargetVerdict {
 	if err != nil {
 		return offTargetVerdict{bad: true}
 	}
+	if strings.EqualFold(filepath.Ext(path), ".json") {
+		return checkJSONTemplate(raw)
+	}
 	return checkTemplate(raw)
 }
 
-// checkTemplate applies the rule to one template: no request of it both goes
-// to a host that is not provably the target and carries, or is addressed by,
-// a name that is not provably independent of what the target answered.
+// checkTemplate applies the rule to one YAML template: no request of it both
+// goes to a host that is not provably the target and carries, or is addressed
+// by, a name that is not provably independent of what the target answered.
+// What the check cannot read the way nuclei does is bad, never safe.
 func checkTemplate(raw []byte) offTargetVerdict {
 	var parsed any
-	// nuclei reads YAML and JSON templates; JSON indented with tabs is not
-	// YAML.
-	if yaml.Unmarshal(raw, &parsed) != nil && json.Unmarshal(raw, &parsed) != nil {
+	// nuclei puts the named file in place of an include directive before it
+	// parses, so this file alone does not say what runs.
+	if bytes.Contains(raw, []byte("# !include:")) || yaml.Unmarshal(raw, &parsed) != nil {
 		return offTargetVerdict{bad: true}
 	}
-	doc, ok := parsed.(map[string]any)
-	if !ok {
-		return offTargetVerdict{} // a list or a scalar: not a template
+	return judge(parsed)
+}
+
+// checkJSONTemplate is checkTemplate for a file nuclei reads as JSON.
+func checkJSONTemplate(raw []byte) offTargetVerdict {
+	var parsed any
+	if !plainJSON(raw) || json.Unmarshal(raw, &parsed) != nil {
+		return offTargetVerdict{bad: true}
+	}
+	return judge(parsed)
+}
+
+func judge(parsed any) offTargetVerdict {
+	tree, ok := stringKeys(parsed)
+	doc, isMap := tree.(map[string]any)
+	if !ok || !isMap || !wellFormed(doc) {
+		return offTargetVerdict{bad: true}
 	}
 	id, _ := doc["id"].(string)
 	c := newTemplateCheck(doc)
 	return offTargetVerdict{id: strings.TrimSpace(id), off: c.sendsValuesAway(doc)}
+}
+
+// stringKeys makes every mapping of a parsed tree a map[string]any: YAML
+// gives one with a key that is not a string another type, which the check
+// would pass over. Two keys with the same text are refused.
+func stringKeys(v any) (any, bool) {
+	switch x := v.(type) {
+	case map[any]any:
+		m := make(map[string]any, len(x))
+		for k, e := range x {
+			key := fmt.Sprint(k)
+			if _, twice := m[key]; twice {
+				return nil, false
+			}
+			m[key] = e
+		}
+		return stringKeys(m)
+	case map[string]any:
+		for k, e := range x {
+			n, ok := stringKeys(e)
+			if !ok {
+				return nil, false
+			}
+			x[k] = n
+		}
+	case []any:
+		for i, e := range x {
+			n, ok := stringKeys(e)
+			if !ok {
+				return nil, false
+			}
+			x[i] = n
+		}
+	}
+	return v, true
+}
+
+// protocolKeys are the top-level lists of requests a template can hold.
+var protocolKeys = []string{
+	"http", "requests", "dns", "file", "network", "tcp", "headless",
+	"ssl", "websocket", "whois", "code", "javascript", "workflows",
+}
+
+// wellFormed reports whether every part the rule reads has the shape it
+// reads; anything else would be passed over.
+func wellFormed(doc map[string]any) bool {
+	if _, ok := boolValue(doc["self-contained"]); !ok {
+		return false
+	}
+	if _, ok := doc["flow"].(string); !ok && doc["flow"] != nil {
+		return false
+	}
+	if !isMap(doc["variables"]) {
+		return false
+	}
+	for _, key := range protocolKeys {
+		if !isMapList(doc[key]) {
+			return false
+		}
+		for _, b := range blocks(doc[key]) {
+			if !isMapList(b["extractors"]) || !isMapList(b["steps"]) || !isMap(b["payloads"]) {
+				return false
+			}
+			// A code template's args are its engine's, a list.
+			if args, list := b["args"].([]any); !isMap(b["args"]) && (key != "code" || !list || args == nil) {
+				return false
+			}
+			for _, step := range blocks(b["steps"]) {
+				if !isMap(step["args"]) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+func isMap(v any) bool {
+	_, ok := v.(map[string]any)
+	return ok || v == nil
+}
+
+func isMapList(v any) bool {
+	list, ok := v.([]any)
+	if !ok {
+		return v == nil
+	}
+	return !slices.ContainsFunc(list, func(e any) bool { _, ok := e.(map[string]any); return !ok })
+}
+
+// boolValue reads a value the way nuclei reads it into a bool field, which
+// also takes YAML's older words.
+func boolValue(v any) (value, ok bool) {
+	switch x := v.(type) {
+	case nil:
+		return false, true
+	case bool:
+		return x, true
+	case string:
+		switch x {
+		case "y", "Y", "yes", "Yes", "YES", "on", "On", "ON":
+			return true, true
+		case "n", "N", "no", "No", "NO", "off", "Off", "OFF":
+			return false, true
+		}
+	}
+	return false, false
+}
+
+// freeMaps hold names of the template's own choosing; nuclei keeps their keys
+// as written.
+var freeMaps = []string{"headers", "args", "variables", "payloads", "metadata"}
+
+var errAmbiguousJSON = errors.New("ambiguous JSON")
+
+// plainJSON reports whether nuclei's JSON reader sees what the check sees: it
+// matches a field's name without regard to case and merges a key written
+// twice. So the file must be one value, no key may repeat, and field names
+// must be written in lower case.
+func plainJSON(raw []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var value func(free bool) error
+	value = func(free bool) error {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if tok != json.Delim('{') && tok != json.Delim('[') {
+			return nil
+		}
+		seen := map[string]bool{}
+		for dec.More() {
+			inner := free
+			if tok == json.Delim('{') {
+				k, err := dec.Token()
+				if err != nil {
+					return err
+				}
+				key, _ := k.(string)
+				if seen[key] || !free && !fieldNameRe.MatchString(key) {
+					return errAmbiguousJSON
+				}
+				seen[key] = true
+				inner = free || slices.Contains(freeMaps, key)
+			}
+			if err := value(inner); err != nil {
+				return err
+			}
+		}
+		_, err = dec.Token() // the closing delimiter
+		return err
+	}
+	if value(false) != nil {
+		return false
+	}
+	_, err := dec.Token()
+	return errors.Is(err, io.EOF)
 }
 
 var (
@@ -116,6 +308,7 @@ var (
 	authorityRe = regexp.MustCompile(`^\{\{(?:Hostname|Host|FQDN|ip|input)\}\}(?::(?:\d+|\{\{Port\}\}))?$`)
 	schemeRe    = regexp.MustCompile(`(?i)^(?:https?|wss?|tls|tcp|\{\{Scheme\}\})://`)
 	generatorRe = regexp.MustCompile(`^(?:randstr(?:_\d+)?|rand_[a-z_]+|interactsh_url|true|false|nil)$`)
+	fieldNameRe = regexp.MustCompile(`^[a-z0-9_-]+$`)
 )
 
 // targetNames are the variables nuclei derives from the target alone.
@@ -134,8 +327,9 @@ type templateCheck struct {
 }
 
 func newTemplateCheck(doc map[string]any) *templateCheck {
+	selfContained, _ := boolValue(doc["self-contained"])
 	c := &templateCheck{page: map[string]bool{}, static: map[string]bool{}, payloads: map[string]any{},
-		selfContained: doc["self-contained"] == true}
+		selfContained: selfContained}
 	if flow, ok := doc["flow"].(string); ok {
 		for _, m := range setCallRe.FindAllStringSubmatch(flow, -1) {
 			c.page[m[1]] = true
@@ -238,7 +432,16 @@ func (c *templateCheck) onTarget(dest string) bool {
 	if loc := baseRe.FindStringIndex(dest); loc != nil {
 		rest := dest[loc[1]:]
 		// Only what cannot lengthen or replace the host may follow.
-		return rest == "" || strings.ContainsRune("/?#:{%&;", rune(rest[0]))
+		if rest != "" && !strings.ContainsRune("/?#:{%&;", rune(rest[0])) {
+			return false
+		}
+		// Up to the first / ? or # outside a placeholder, what follows is
+		// still read as part of the host.
+		masked := placeholderRe.ReplaceAllStringFunc(rest, func(p string) string { return strings.Repeat("_", len(p)) })
+		if i := strings.IndexAny(masked, "/?#"); i >= 0 {
+			rest, masked = rest[:i], masked[:i]
+		}
+		return !strings.Contains(masked, "@") && !c.unsafe(rest)
 	}
 	if strings.HasPrefix(dest, "/") {
 		return !strings.HasPrefix(dest, "//")
@@ -411,7 +614,7 @@ func requestLeaves(b map[string]any) []string {
 	return out
 }
 
-// leaves are the scalar strings under v.
+// leaves are the scalar strings under v, the names in its mappings included.
 func leaves(v any) []string {
 	var out []string
 	switch x := v.(type) {
@@ -422,8 +625,8 @@ func leaves(v any) []string {
 			out = append(out, leaves(e)...)
 		}
 	case map[string]any:
-		for _, e := range x {
-			out = append(out, leaves(e)...)
+		for k, e := range x {
+			out = append(append(out, k), leaves(e)...)
 		}
 	}
 	return out

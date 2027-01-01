@@ -5,6 +5,7 @@ package nuclei
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -178,6 +179,22 @@ func (s *Scanner) runRoots(opts *core.ScanOptions, pass runPass) []string {
 		roots = append(roots, custom)
 	}
 	return roots
+}
+
+// unexcludable are the characters nuclei's list flags read as something other
+// than part of a path.
+const unexcludable = ",\"'`*\r\n"
+
+// refuseUnexcludable fails a run that would have to exclude a file by a path
+// nuclei cannot be told: the file would load.
+func (s *Scanner) refuseUnexcludable(opts *core.ScanOptions) error {
+	_, paths := withheldTemplates(s.runRoots(opts, passBoth))
+	for _, p := range paths {
+		if strings.ContainsAny(p, unexcludable) {
+			return fmt.Errorf("template %q must not run and cannot be excluded by its path: rename the file or directory", p)
+		}
+	}
+	return nil
 }
 
 // exclusionArgs are the arguments that keep a run over roots away from every

@@ -1746,16 +1746,19 @@ global matchers). Templates that prove a vulnerability with personal data
 still run; the platform masks e-mail addresses in every finding it stores.
 
 **Web templates contact only the target.** A template that takes a value from
-a page and puts it into a request to another host, or requests a URL the page
-names, does not run. The same `-exclude-id` holds the templates of the pinned
-release that do this (`OffTargetTemplateIDs`), for every scan and
-re-verification, and no setting removes them. A run also reads the templates it
-loads (a content update, a mirror, a local directory, custom templates) and
-excludes, by id, those that do this, and by path (`-exclude-templates`) files
-it cannot read. A re-verification of such a template ends as excluded by
-policy. Reading the full set costs a few seconds of CPU and about 300 MB of
-memory per run. A value found by one of the excluded key templates is not
-reported by another template unless the set has one that only matches it.
+a page and puts it into a request to another host (also by writing it right
+after the target's address), or requests a URL the page names, does not run.
+The same `-exclude-id` holds the templates of the pinned release that do this
+(`OffTargetTemplateIDs`), for every scan and re-verification, and no setting
+removes them. A run also checks the templates it loads (a content update, a
+mirror, a local directory, custom templates) and excludes, by id, those that do
+this, and by path (`-exclude-templates`) files it cannot read with certainty. A
+scan stops if such a path holds a comma, a quote or `*`: rename the file or
+directory. A re-verification of such a template ends as excluded by policy.
+The first run after the template set changes reads the full set: a few seconds
+of CPU and about 300 MB of memory. A value found by one of the excluded key
+templates is not reported by another template unless the set has one that only
+matches it.
 
 Custom templates (uploaded by a tenant admin on the platform) are not signed
 by ProjectDiscovery, so they are trusted another way.

@@ -29,11 +29,22 @@ func TestRealNucleiKeepsValuesOnTarget(t *testing.T) {
 	}))
 	defer target.Close()
 
-	set := t.TempDir()
+	set, outside := t.TempDir(), t.TempDir()
+	away := strings.Replace(awayTemplate, "https://collector.invalid", other.URL, 1)
 	writeSet(t, set, map[string]string{
-		"away.yaml":  strings.Replace(awayTemplate, "https://collector.invalid", other.URL, 1),
+		"away.yaml":  away,
 		"stays.yaml": onTargetTemplate,
 	})
+	writeSet(t, outside, map[string]string{"away.yaml": away})
+	// workflow is a workflow file that loads the template at path, directly
+	// and after a match of the other one.
+	workflow := func(path string) string {
+		dir := t.TempDir()
+		writeSet(t, dir, map[string]string{"flow.yaml": "id: openctem-test-flow\ninfo: {name: flow, author: openctem, severity: info}\n" +
+			"workflows:\n  - template: " + path + "\n  - template: " + filepath.Join(set, "stays.yaml") +
+			"\n    subtemplates:\n      - template: " + path + "\n"})
+		return filepath.Join(dir, "flow.yaml")
+	}
 	t.Setenv("HOME", t.TempDir())
 	s := NewScanner()
 	s.TemplateDir = set
@@ -60,6 +71,18 @@ func TestRealNucleiKeepsValuesOnTarget(t *testing.T) {
 	if out := run(without(args, "-exclude-id")); elsewhere.Load() == 0 {
 		t.Fatalf("the template did not run without the exclusion: %s", out)
 	}
+	// An id excluded also stays out of a workflow that loads the file,
+	// wherever the file is.
+	for name, path := range map[string]string{"in the set": set, "outside the set": outside} {
+		a := append(slices.Clone(args), "-w", workflow(filepath.Join(path, "away.yaml")))
+		if out := run(without(a, "-exclude-id")); elsewhere.Load() == 0 {
+			t.Fatalf("workflow, %s: did not run without the exclusion: %s", name, out)
+		}
+		if out := run(a); elsewhere.Load() != 0 {
+			t.Errorf("workflow, %s: the other server got %d requests: %s", name, elsewhere.Load(), out)
+		}
+	}
+
 	for name, a := range map[string][]string{
 		"by id":              args,
 		"selected by its id": append(slices.Clone(args), "-id", "OpenCTEM-Test-Away,openctem-test-on-target"),
