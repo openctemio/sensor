@@ -46,7 +46,9 @@ const sourceMapID = "openctem-exposed-sourcemap"
 
 func TestWebKeyChecksMatchTheirFormat(t *testing.T) {
 	samples := keySamples()
-	ids := slices.DeleteFunc(webCheckIDs(), func(id string) bool { return id == sourceMapID })
+	ids := slices.DeleteFunc(webCheckIDs(), func(id string) bool {
+		return id == sourceMapID || !strings.HasPrefix(id, "openctem-exposed-")
+	})
 	if len(ids) != len(samples) {
 		t.Fatalf("web checks = %d, samples = %d", len(ids), len(samples))
 	}
@@ -151,6 +153,12 @@ func TestRealNucleiExposedKeyChecks(t *testing.T) {
 	s.Binary = bin
 	s.TemplateDir = set
 	s.DisableUpdateCheck = true
+	// The other web checks ask for more than the page; leave only the key
+	// checks.
+	s.ExcludeIDs = []string{sourceMapID}
+	for _, public := range replacedChecks {
+		s.ExcludeIDs = append(s.ExcludeIDs, public)
+	}
 	res, err := s.Scan(context.Background(), target.URL, &core.ScanOptions{})
 	if err != nil {
 		t.Fatal(err)

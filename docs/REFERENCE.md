@@ -1759,6 +1759,14 @@ Zenserp). They read the page only and the value is masked in the result. It
 also asks for the source map of each script the page names by a path on the
 target (`openctem-exposed-sourcemap`), never of a script on another host. A
 scan that selects templates or workflows runs only those.
+
+The same scan runs the sensor's own versions of CVE-2025-29927,
+CVE-2025-49596, CVE-2025-54125, CVE-2026-4257 and `mcp-inspector-detect`, whose
+public templates do not run. They are reported under those ids, a
+re-verification of such a finding runs the sensor's version, and `-exclude-id`
+of the public id excludes it. A page value is used only as a path on the
+target. The CVE-2025-29927 version tries the front page and the first five
+paths it links; the CVE-2025-49596 version reads the version number only.
 The same `-exclude-id` holds the templates of the pinned release that do this
 (`OffTargetTemplateIDs`), for every scan and re-verification, and no setting
 removes them. A run also checks the templates it loads (a content update, a

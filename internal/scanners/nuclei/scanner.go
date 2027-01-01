@@ -168,7 +168,6 @@ type Scanner struct {
 	// budget is the scan's host budget and whether the task's forwarder
 	// enforces it per host (pacing.go).
 	budget runBudget
-
 	// Internal
 	version string
 }
@@ -663,7 +662,10 @@ func (s *Scanner) executeBuiltin(ctx context.Context, target, listFile string, o
 		args = append(args, "-disable-unsigned-templates")
 	}
 	args = append(args, run.customLocalNetworkArgs(ctx, target, listFile)...)
-	return run.runAnnotated(ctx, args, runEnv, annotation{roots: run.templateRoots(signed.dir), tenantDir: signed.dir, digests: signed.digests},
+	return run.runAnnotated(ctx, args, runEnv, annotation{roots: run.templateRoots(signed.dir), tenantDir: signed.dir, digests: signed.digests,
+		// A check a scan also runs by itself is reported the same way when
+		// it is named.
+		sensor: slices.DeleteFunc(slices.Clone(s.BuiltinIDs), func(id string) bool { return !isWebCheck(id) })},
 		label+" (sensor checks)", run.customLimits())
 }
 

@@ -19,7 +19,7 @@ import (
 
 // webCheckPrefixes name the built-in checks a scan runs by itself; the other
 // built-in checks run only when named (BuiltinIDs, a retest).
-var webCheckPrefixes = []string{"openctem-exposed-"}
+var webCheckPrefixes = []string{"openctem-exposed-", "openctem-cve-", "openctem-mcp-inspector-detect"}
 
 // isWebCheck reports whether id is one of the checks a scan runs by itself.
 func isWebCheck(id string) bool {
