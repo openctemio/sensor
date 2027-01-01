@@ -1561,11 +1561,34 @@ in `internal/executor/target_security.go`):
   (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). Set
   `SENSOR_ALLOW_PRIVATE_TARGETS=1` to scan on-prem/internal targets, or, where
   the sensor sees the host's `/etc/openctem` (the install command mounts it),
-  run `sudo touch /etc/openctem/allow-private` on the host. The file works
-  without a restart, and removing it refuses private targets again. It counts
+  run `sudo touch /etc/openctem/allow-private` on the host (the install script
+  asks about this file, see [Private networks at install](#private-networks-at-install)).
+  The file works without a restart, and removing it refuses private targets again. It counts
   only when root owns it and its directory and nobody else can write to them,
   never on an edge, and never while the variable is `0`. IMDS, loopback, and
   CGNAT stay blocked regardless.
+
+### Private networks at install
+
+The script of `openctemio-sensor install` asks once, before it starts the
+sensor: may this host scan private networks? The answer is read from the
+host's terminal (`/dev/tty`) only. No flag, environment variable or join value
+answers it, and what was typed before the question is ignored.
+
+- Enter, `y` or `yes`: the script writes `/etc/openctem/allow-private`, as
+  root directly, otherwise with a short-lived container of the same image that
+  has no network and no capability and sees only `/etc/openctem`. No `sudo`,
+  no Docker socket.
+- Any other answer, or no terminal (such as a pipeline or a configuration
+  tool): private networks stay off, and the script prints the command that
+  allows them.
+- The file is there already: nothing is asked.
+- The written file would not count (such as Docker with user remapping): it is
+  removed and the command is printed.
+- The install fails afterwards: a file this run wrote is removed.
+
+A run that allocates a terminal but has nobody at it waits at the question.
+Compose, Kubernetes and Helm installs ask nothing and keep the written setting.
 
 Targets are checked according to the scanner that receives them. Network
 scanners (nuclei, the recon tools, and any scanner the sensor does not know)

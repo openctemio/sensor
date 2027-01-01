@@ -74,6 +74,11 @@ that this host reaches the platform, then prints a script that starts the
 container above. The script runs on the host with your Docker rights; run the
 command without `| sh` to read it first.
 
+The script asks one question on the host's terminal: may this host scan private
+networks (10.x, 172.16-31.x, 192.168.x)? Enter or `y` allows it, which writes
+`/etc/openctem/allow-private`; anything else does not. Without a terminal
+nothing is asked and private networks stay off.
+
 The sensor prints `Pair this sensor: open https://<platform>/activate?code=XXXX-XXXX`
 with its code and fingerprint: open the link signed in to the console, pick
 the fingerprint the sensor printed and approve. The console's **Sensors >
