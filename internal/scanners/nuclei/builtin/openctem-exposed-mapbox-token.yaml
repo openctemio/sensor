@@ -1,0 +1,21 @@
+id: openctem-exposed-mapbox-token
+
+info:
+  name: Mapbox secret token in a page
+  author: openctem
+  severity: medium
+  description: |
+    The page serves a value in the format of a Mapbox secret token. The value is matched
+    only: it is never used or sent anywhere, and it is masked in the result.
+  tags: exposure,token,mapbox,openctem
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}"
+    extractors:
+      - type: regex
+        part: body
+        group: 1
+        regex:
+          - '\b(sk\.eyJ1Ijoi[\w\-]+\.[\w\-]+)'

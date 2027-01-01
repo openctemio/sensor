@@ -152,11 +152,17 @@ type signedTemplates struct {
 // header they carry). Only regular files directly in srcDir are copied; the
 // source is never changed.
 func signCustomTemplates(ctx context.Context, srcDir string) (context.Context, *signedTemplates, func(), error) {
-	if err := CheckCustomTemplates(srcDir); err != nil {
-		return ctx, nil, nil, err
-	}
 	signer, err := newRunSigner()
 	if err != nil {
+		return ctx, nil, nil, err
+	}
+	return signTemplates(ctx, signer, srcDir)
+}
+
+// signTemplates is signCustomTemplates with the run's signer: one run that
+// loads two signed sets trusts one certificate.
+func signTemplates(ctx context.Context, signer *runSigner, srcDir string) (context.Context, *signedTemplates, func(), error) {
+	if err := CheckCustomTemplates(srcDir); err != nil {
 		return ctx, nil, nil, err
 	}
 	jctx, dir, cleanup, err := jobfiles.Dir(ctx, "nuclei-signed")

@@ -1,0 +1,21 @@
+id: openctem-exposed-slack-bot-token
+
+info:
+  name: Slack bot token in a page
+  author: openctem
+  severity: high
+  description: |
+    The page serves a value in the format of a Slack bot token. The value is matched
+    only: it is never used or sent anywhere, and it is masked in the result.
+  tags: exposure,token,slack,openctem
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}"
+    extractors:
+      - type: regex
+        part: body
+        group: 1
+        regex:
+          - '\b(xoxb-[0-9]{10,13}-[0-9]{10,13}-[a-zA-Z0-9]{18,34})\b'

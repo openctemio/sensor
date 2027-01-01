@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/openctemio/sdk-go/pkg/core"
@@ -100,6 +101,8 @@ type annotation struct {
 	roots     []string
 	tenantDir string
 	digests   map[string]string
+	// sensor are ids in tenantDir that are the sensor's own checks.
+	sensor []string
 }
 
 // annotateTemplateDigests adds "template-digest" to every JSON result line
@@ -185,7 +188,15 @@ func (a annotation) line(line []byte, cache map[string]lineNote) ([]byte, bool) 
 		n = a.note(path)
 		cache[path] = n
 	}
-	if n.digest == "" && !n.tenant {
+	masked := maskWebCheck(fields)
+	var id string
+	_ = json.Unmarshal(fields["template-id"], &id)
+	if slices.Contains(a.sensor, id) {
+		n.tenant = false
+	}
+	// After the masking, which knows a check by the sensor's own id.
+	renamed := !n.tenant && reportPublicID(fields)
+	if n.digest == "" && !n.tenant && !masked && !renamed {
 		return nil, false
 	}
 	if n.digest != "" {

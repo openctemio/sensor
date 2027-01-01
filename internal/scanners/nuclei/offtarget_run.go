@@ -197,6 +197,35 @@ func (s *Scanner) refuseUnexcludable(opts *core.ScanOptions) error {
 	return nil
 }
 
+// logWithheld says which templates of a run are withheld because they send
+// page values away from the target; once per task when s.withheld is set.
+func (s *Scanner) logWithheld(opts *core.ScanOptions, pass runPass) {
+	say := func() {
+		ids, paths := withheldTemplates(s.runRoots(opts, pass))
+		if len(ids)+len(paths) == 0 {
+			return
+		}
+		m := fmt.Sprintf("%d templates withheld (web templates contact only the target)", len(ids)+len(paths))
+		if len(ids) > 0 {
+			m += ": " + strings.Join(ids, ", ")
+		}
+		if len(paths) > 0 {
+			// Not checkable or without a usable id: named by file.
+			m += fmt.Sprintf("; files: %q", paths)
+		}
+		if s.notice == nil {
+			fmt.Println("[nuclei] " + m)
+			return
+		}
+		s.notice(m)
+	}
+	if s.withheld == nil {
+		say()
+		return
+	}
+	s.withheld.Do(say)
+}
+
 // exclusionArgs are the arguments that keep a run over roots away from every
 // template it must not run: -exclude-id with the fixed lists, the scanner's
 // own exclusions and what the check of roots found, and -exclude-templates

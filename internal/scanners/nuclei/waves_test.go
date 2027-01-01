@@ -39,7 +39,8 @@ while [ $# -gt 0 ]; do
 done
 n=$(ls "$dir"/run-* 2>/dev/null | wc -l)
 n=$((n+1))
-echo $targets > "$dir/run-$n"
+# Appear with its content: the test reads the file as soon as it exists.
+echo $targets > "$dir/.run-$n" && mv "$dir/.run-$n" "$dir/run-$n"
 if [ $n -eq ` + fmt.Sprint(failRun) + ` ]; then echo "[FTL] boom" >&2; exit 3; fi
 i=0
 while [ ! -f "$dir/go-$n" ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done
@@ -95,7 +96,13 @@ func TestWaves_ReleaseHostsBeforeTheNextWave(t *testing.T) {
 	for n := 1; n <= TargetWaves; n++ {
 		wave := strings.Fields(waitFor(filepath.Join(dir, fmt.Sprintf("run-%d", n))))
 		// The earlier waves are done while this one runs: their hosts
-		// are free for the next tool already.
+		// are free for the next tool already. The tool's process says so in
+		// a message, which may arrive after this wave's tool has started, so
+		// wait for it; this wave is held until its go file is written.
+		deadline := time.Now().Add(20 * time.Second)
+		for p.Snapshot().Done < settled && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
 		if got := p.Snapshot().Done; got != settled {
 			t.Fatalf("wave %d started with %d targets done, want %d", n, got, settled)
 		}

@@ -340,6 +340,10 @@ func validateSingleTemplateDirect(ctx context.Context, opts ValidateOptions) (*V
 	// path, trusted through this run's key (builtin.go), not looked up in
 	// the template set.
 	reportOpts := opts
+	// A public check the sensor carries its own version of runs that one.
+	if own, ok := ownCheckID(strings.TrimSpace(opts.TemplateID)); ok && strings.TrimSpace(opts.TemplatePath) == "" {
+		opts.TemplateID = own
+	}
 	if id := strings.TrimSpace(opts.TemplateID); slices.Contains(OffTargetTemplateIDs, id) {
 		return offTargetResult(id), nil
 	}
@@ -537,6 +541,8 @@ func ValidateSingleTemplateResult(res *core.ExecResult, err error, opts Validate
 		}, nil
 	}
 
+	maskWebCheckResults(results)
+
 	// With -ms every request gives a line: matches, attempts that did not
 	// match and requests that failed.
 	matches, attempts, failures := splitResults(results)
@@ -589,6 +595,7 @@ func ValidateSingleTemplateResult(res *core.ExecResult, err error, opts Validate
 	}
 
 	r := matches[0]
+	r.TemplateID = publicCheckID(r.TemplateID)
 	if !TemplateTagsAllowed(r.Info.Tags) {
 		// A mis-tagged destructive template slipped through -etags: discard the
 		// result and stay inconclusive rather than report a match from a template

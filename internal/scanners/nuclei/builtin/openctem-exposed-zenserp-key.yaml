@@ -1,0 +1,21 @@
+id: openctem-exposed-zenserp-key
+
+info:
+  name: Zenserp API key in a page
+  author: openctem
+  severity: high
+  description: |
+    The page serves a value in the format of a Zenserp API key. The value is matched
+    only: it is never used or sent anywhere, and it is masked in the result.
+  tags: exposure,token,zenserp,openctem
+
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}"
+    extractors:
+      - type: regex
+        part: body
+        group: 1
+        regex:
+          - '(?i)zenserp[\w.\-/?&]{0,40}["'' ]{0,2}[:=]["'' ]{0,3}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b'

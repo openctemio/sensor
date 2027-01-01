@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -168,6 +169,11 @@ type Scanner struct {
 	// budget is the scan's host budget and whether the task's forwarder
 	// enforces it per host (pacing.go).
 	budget runBudget
+	// notice takes what a run has to say about itself (nil: printed);
+	// withheld lets a task that starts nuclei several times say once which
+	// templates it withheld.
+	notice   func(string)
+	withheld *sync.Once
 
 	// Internal
 	version string
@@ -510,6 +516,13 @@ func (s *Scanner) execute(ctx context.Context, target, listFile string, opts *co
 	if err := s.refuseUnexcludable(opts); err != nil {
 		return nil, err
 	}
+	if len(s.BuiltinIDs) == 0 {
+		pass := passBoth
+		if customDir != "" && (rs == core.RuleSourcesTenant || !s.hasOwnTemplates()) {
+			pass = passCustom
+		}
+		s.logWithheld(opts, pass)
+	}
 	env, cleanup, err := s.runEnv()
 	if err != nil {
 		return nil, err
@@ -523,7 +536,7 @@ func (s *Scanner) execute(ctx context.Context, target, listFile string, opts *co
 		return s.executeBuiltin(ctx, target, listFile, opts, env, label)
 	}
 	if customDir == "" {
-		return s.run(ctx, s.buildArgsFor(target, listFile, opts, passOwn), env, s.templateRoots(""), label)
+		return s.runOwn(ctx, target, listFile, opts, env, label)
 	}
 	if rs == core.RuleSourcesTenant || !s.hasOwnTemplates() {
 		args := append(s.buildArgsFor(target, listFile, opts, passCustom), s.customLocalNetworkArgs(ctx, target, listFile)...)
@@ -545,7 +558,7 @@ func (s *Scanner) executeBoth(ctx context.Context, target, listFile string, opts
 		// apart, and the dangerous-type exclusions would apply to the
 		// platform's templates too. Two passes keep them apart: the own set,
 		// then the custom templates with the exclusions.
-		own, err := s.run(ctx, s.buildArgsFor(target, listFile, opts, passOwn), env, s.templateRoots(""), label)
+		own, err := s.runOwn(ctx, target, listFile, opts, env, label)
 		if err != nil {
 			return nil, err
 		}
@@ -559,7 +572,11 @@ func (s *Scanner) executeBoth(ctx context.Context, target, listFile string, opts
 	}
 	runOpts := *opts
 	ann := annotation{tenantDir: opts.CustomTemplateDir}
-	ctx, signed, cleanup, err := signCustomTemplates(ctx, opts.CustomTemplateDir)
+	signer, err := newRunSigner()
+	if err != nil {
+		return nil, err
+	}
+	ctx, signed, cleanup, err := signTemplates(ctx, signer, opts.CustomTemplateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -572,7 +589,41 @@ func (s *Scanner) executeBoth(ctx context.Context, target, listFile string, opts
 	runEnv[nucleiUserCertEnv] = string(signed.certPEM)
 	ann.roots = s.templateRoots(runOpts.CustomTemplateDir)
 	args := append(s.buildArgsFor(target, listFile, &runOpts, passBoth), s.customLocalNetworkArgs(ctx, target, listFile)...)
+	ctx, checkArgs, checks, cleanupChecks, err := s.webChecksArgs(ctx, signer)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanupChecks()
+	args = append(args, checkArgs...)
+	if checks != nil {
+		ann.roots = append(ann.roots, checks.dir)
+		maps.Copy(ann.digests, checks.digests)
+	}
 	return s.runAnnotated(ctx, args, runEnv, ann, label+" (platform and custom templates)", s.customLimits())
+}
+
+// runOwn runs the sensor's own set with its web checks (webchecks.go).
+func (s *Scanner) runOwn(ctx context.Context, target, listFile string, opts *core.ScanOptions, env map[string]string, label string) (*core.ScanResult, error) {
+	args := s.buildArgsFor(target, listFile, opts, passOwn)
+	ann := annotation{roots: s.templateRoots("")}
+	signer, err := newRunSigner()
+	if err != nil {
+		return nil, err
+	}
+	ctx, checkArgs, checks, cleanup, err := s.webChecksArgs(ctx, signer)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	if checks != nil {
+		args = append(args, checkArgs...)
+		ann.roots = append(ann.roots, checks.dir)
+		ann.digests = checks.digests
+		runEnv := map[string]string{nucleiUserCertEnv: string(signer.certPEM)}
+		maps.Copy(runEnv, env)
+		env = runEnv
+	}
+	return s.runAnnotated(ctx, args, env, ann, label, executor.Limits{})
 }
 
 // executeBuiltin runs only the sensor's own compiled-in checks named by the
@@ -625,7 +676,10 @@ func (s *Scanner) executeBuiltin(ctx context.Context, target, listFile string, o
 		args = append(args, "-disable-unsigned-templates")
 	}
 	args = append(args, run.customLocalNetworkArgs(ctx, target, listFile)...)
-	return run.runAnnotated(ctx, args, runEnv, annotation{roots: run.templateRoots(signed.dir), tenantDir: signed.dir, digests: signed.digests},
+	return run.runAnnotated(ctx, args, runEnv, annotation{roots: run.templateRoots(signed.dir), tenantDir: signed.dir, digests: signed.digests,
+		// A check a scan also runs by itself is reported the same way when
+		// it is named.
+		sensor: slices.DeleteFunc(slices.Clone(s.BuiltinIDs), func(id string) bool { return !isWebCheck(id) })},
 		label+" (sensor checks)", run.customLimits())
 }
 

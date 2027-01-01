@@ -33,5 +33,5 @@ var PIIExcludedTemplateIDs = []string{
 // PIIExcludedTemplateIDs and OffTargetTemplateIDs (offtarget.go), then the
 // scanner's own exclusions, without duplicates or blanks.
 func (s *Scanner) excludedIDs() []string {
-	return mergeTags(PIIExcludedTemplateIDs, OffTargetTemplateIDs, s.ExcludeIDs)
+	return mergeTags(PIIExcludedTemplateIDs, OffTargetTemplateIDs, s.ExcludeIDs, replacementsOf(s.ExcludeIDs))
 }
