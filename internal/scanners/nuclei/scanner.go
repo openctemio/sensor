@@ -500,6 +500,13 @@ func (s *Scanner) execute(ctx context.Context, target, listFile string, opts *co
 			return nil, err
 		}
 	}
+	// Updated before the arguments are built, never inside a run: the run
+	// must load the set that was checked (offtarget.go).
+	if s.AutoUpdateTemplates {
+		if err := s.UpdateTemplates(ctx); err != nil && s.Verbose {
+			fmt.Printf("[nuclei] Warning: template update failed: %v\n", err)
+		}
+	}
 	env, cleanup, err := s.runEnv()
 	if err != nil {
 		return nil, err
@@ -965,9 +972,10 @@ func (s *Scanner) buildArgsFor(target, listFile string, opts *core.ScanOptions, 
 		args = append(args, "-author", strings.Join(s.Author, ","))
 	}
 
-	// Exclude templates: always the personal-data harvesters (pii.go), then
+	// Exclude templates: always the personal-data harvesters (pii.go) and
+	// those that send page values away from the target (offtarget.go), then
 	// the scanner's own exclusions.
-	args = append(args, "-exclude-id", strings.Join(s.excludedIDs(), ","))
+	args = append(args, s.exclusionArgs(s.runRoots(opts, pass))...)
 
 	// Rate limiting: always passed, at the pacing level for the run's host
 	// count unless a person chose a value, and at or below the sensor's
@@ -1032,9 +1040,6 @@ func (s *Scanner) buildArgsFor(target, listFile string, opts *core.ScanOptions, 
 	}
 	if s.Silent {
 		args = append(args, "-silent")
-	}
-	if s.AutoUpdateTemplates {
-		args = append(args, "-ut")
 	}
 	if s.DisableUpdateCheck {
 		args = append(args, "-disable-update-check")

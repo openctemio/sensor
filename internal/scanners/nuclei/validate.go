@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -293,6 +294,9 @@ func buildValidateArgs(opts ValidateOptions) ([]string, error) {
 	// re-verify can never run a DoS/fuzz/brute-force/intrusive template even if
 	// the selected id/path somehow resolved to one.
 	args = append(args, "-etags", strings.Join(ExcludedValidationTags, ","))
+	// Never a template that sends page values away from the target
+	// (offtarget.go), whatever the finding names.
+	args = append(args, "-exclude-id", strings.Join(OffTargetTemplateIDs, ","))
 	args = append(args, "-rate-limit", fmt.Sprintf("%d", opts.rateLimit()))
 	for _, h := range opts.Headers {
 		if !toolrun.ValidHeaderLine(h) {
@@ -336,6 +340,9 @@ func validateSingleTemplateDirect(ctx context.Context, opts ValidateOptions) (*V
 	// path, trusted through this run's key (builtin.go), not looked up in
 	// the template set.
 	reportOpts := opts
+	if id := strings.TrimSpace(opts.TemplateID); slices.Contains(OffTargetTemplateIDs, id) {
+		return offTargetResult(id), nil
+	}
 	var builtinEnv map[string]string
 	builtinDigest := ""
 	if _, ok := BuiltinTemplate(opts.TemplateID); ok && strings.TrimSpace(opts.TemplatePath) == "" {
@@ -380,16 +387,22 @@ func validateSingleTemplateDirect(ctx context.Context, opts ValidateOptions) (*V
 	// The digest of the template this run executes: the file -tl selects
 	// for an id, or the file named by TemplatePath.
 	digest := ""
-	roots := []string{firstNonEmptyString(templatesDir, GetTemplateDir())}
+	roots := []string{firstNonEmptyString(templatesDir, nucleiTemplatesDir())}
 
 	// Correctness guard: a `-id` the run would not execute (not installed, or
 	// tagged with an excluded class) yields no result line, which must not
 	// read as "ran, no match". Confirm the run has a template first, with the
 	// same tag exclusions; if we cannot confirm, stay inconclusive.
 	if id := strings.TrimSpace(opts.TemplateID); id != "" {
-		path, runnable, terr := templateRunnable(ctx, binary, id, templatesDir, env, opts.Verbose)
+		paths, runnable, terr := templateRunnable(ctx, binary, id, templatesDir, env, opts.Verbose)
 		if runnable {
-			digest, _ = TemplateDigest(resolveTemplatePath(path, roots[0]), roots)
+			// Every file the id selects would run.
+			for _, p := range paths {
+				if sendsAway(resolveTemplatePath(p, roots[0])) {
+					return offTargetResult(id), nil
+				}
+			}
+			digest, _ = TemplateDigest(resolveTemplatePath(paths[0], roots[0]), roots)
 		}
 		if terr != nil {
 			// The lookup itself failed (a timeout, nuclei exiting non-zero):
@@ -426,6 +439,9 @@ func validateSingleTemplateDirect(ctx context.Context, opts ValidateOptions) (*V
 		}
 	} else {
 		path := strings.TrimSpace(opts.TemplatePath)
+		if sendsAway(resolveTemplatePath(path, roots[0])) {
+			return offTargetResult(opts.TemplateID), nil
+		}
 		if opts.Delivered || builtinEnv != nil {
 			// The same guard for a delivered check: a file nuclei does not
 			// load (a parse error, an excluded tag) runs nothing, which
@@ -627,7 +643,7 @@ var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 //
 // nuclei 3.x prints a "Listing available nuclei templates for <dir>" header
 // on stdout before the paths, so only lines that name a template file count.
-func templateRunnable(ctx context.Context, binary, id, templatesDir string, env map[string]string, verbose bool) (path string, runnable bool, err error) {
+func templateRunnable(ctx context.Context, binary, id, templatesDir string, env map[string]string, verbose bool) (paths []string, runnable bool, err error) {
 	args := []string{"-tl"}
 	if templatesDir != "" {
 		args = append(args, "-t", templatesDir)
@@ -643,20 +659,20 @@ func templateRunnable(ctx context.Context, binary, id, templatesDir string, env 
 		WritePaths: sandboxWritePaths(env, ""),
 	})
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if res.Error != nil {
-		return "", false, res.Error
+		return nil, false, res.Error
 	}
 	if res.ExitCode != 0 {
-		return "", false, fmt.Errorf("nuclei -tl exited %d: %s", res.ExitCode, lastStderrLine(res.Stderr))
+		return nil, false, fmt.Errorf("nuclei -tl exited %d: %s", res.ExitCode, lastStderrLine(res.Stderr))
 	}
 	for _, line := range strings.Split(string(res.Stdout), "\n") {
 		if l := strings.TrimSpace(line); isTemplateFile(l) {
-			return l, true, nil
+			paths = append(paths, l)
 		}
 	}
-	return "", false, nil
+	return paths, len(paths) > 0, nil
 }
 
 // templateInstalled reports whether the template set holds id at all,
@@ -730,6 +746,25 @@ func templateFileRunnable(ctx context.Context, binary, path string, env map[stri
 		}
 	}
 	return false, nil
+}
+
+// sendsAway reports whether the template file (or a file of the directory) at
+// path must not run because of the rule of offtarget.go, or cannot be
+// checked. A path that does not exist is nuclei's to report.
+func sendsAway(path string) bool {
+	ids, paths := withheldTemplates([]string{path})
+	return len(ids) > 0 || len(paths) > 0
+}
+
+// offTargetResult is the answer for a check the rule of offtarget.go stops.
+func offTargetResult(id string) *ValidateResult {
+	return &ValidateResult{
+		Outcome:    OutcomeInconclusive,
+		TemplateID: id,
+		Code:       tool.CodeExcludedByPolicy,
+		Summary:    "this sensor does not run this check: web templates contact only the target, and this one would send a value from the page to another host",
+		Evidence:   map[string]any{"template_id": id, "runnable": false},
+	}
 }
 
 // isTemplateFile reports whether a `-tl` output line names a template file.
