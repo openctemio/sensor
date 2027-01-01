@@ -1751,6 +1751,12 @@ after the target's address), or requests a URL the page names, does not run. A
 value written right after `{{BaseURL}}` or `{{RootURL}}` is accepted when it
 can only be a path: every writer of its name is a regex extractor whose value
 starts with a literal `/`.
+
+A scan of the sensor's own template set also runs the sensor's own checks for
+access keys served in a page (`openctem-exposed-*`: GitHub, GitLab, Mapbox,
+npm, RubyGems, Slack, SonarQube, Square, StackHawk, Telegram, Zenscrape,
+Zenserp). They read the page only and the value is masked in the result. A
+scan that selects templates or workflows runs only those.
 The same `-exclude-id` holds the templates of the pinned release that do this
 (`OffTargetTemplateIDs`), for every scan and re-verification, and no setting
 removes them. A run also checks the templates it loads (a content update, a

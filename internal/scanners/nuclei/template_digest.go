@@ -185,7 +185,8 @@ func (a annotation) line(line []byte, cache map[string]lineNote) ([]byte, bool) 
 		n = a.note(path)
 		cache[path] = n
 	}
-	if n.digest == "" && !n.tenant {
+	masked := maskWebCheck(fields)
+	if n.digest == "" && !n.tenant && !masked {
 		return nil, false
 	}
 	if n.digest != "" {
