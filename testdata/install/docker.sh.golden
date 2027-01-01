@@ -5,6 +5,8 @@
 # It runs with your Docker rights. It starts one container that connects out
 # to the platform only, on a read-only root filesystem and with no
 # capability, and shows the code an administrator enters in the console.
+# It asks one question on this host's terminal: whether the sensor may scan
+# private networks. Without a terminal the answer is no.
 # Nothing runs until the last line, so a copy that was cut off does nothing.
 
 say() { printf '%s\n' "$*"; }
@@ -14,9 +16,11 @@ undo() {
   # Only what this run made: a container or volume that was here stays.
   [ "$made_container" = 0 ] || docker rm -f "$name" >/dev/null 2>&1 || true
   [ "$made_volume" = 0 ] || docker volume rm "$volume" >/dev/null 2>&1 || true
+  [ "$made_consent" = 0 ] || remove_consent || true
+  [ -z "$terminal" ] || stty "$terminal" </dev/tty 2>/dev/null || true
   [ -z "$tmp" ] || rm -f "$tmp/seccomp.json" "$tmp/error"
   [ -z "$tmp" ] || rmdir "$tmp" 2>/dev/null || true
-  made_container=0 made_volume=0 tmp=
+  made_container=0 made_volume=0 made_consent=0 terminal= tmp=
 }
 fail() { undo; die "$@"; }
 
@@ -46,6 +50,65 @@ start() { # start [docker run flag...]: the sensor, locked down
     "$image" >/dev/null 2>"$tmp/error"
 }
 
+# The consent file is written and removed by root only: directly, or by a
+# container of this image that sees nothing but the directory of the file.
+consent_run() {
+  docker run --rm --user 0:0 --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    -v "$consent_dir":/etc/openctem "$image" install "$1" >/dev/null 2>&1
+}
+
+write_consent() {
+  if [ "$(id -u)" = 0 ]; then
+    (umask 022 && mkdir -p "$consent_dir" && : >"$consent") 2>/dev/null
+  else
+    consent_run --allow-private
+  fi
+}
+
+remove_consent() {
+  if [ "$(id -u)" = 0 ]; then rm -f "$consent"; else consent_run --revoke-private; fi
+}
+
+consent_counts() { # the sensor's own rule: root's file in root's directory, writable by no one else
+  [ ! -L "$consent" ] &&
+    [ -n "$(find "$consent" -prune -type f -user 0 ! -perm -020 ! -perm -002 2>/dev/null)" ] &&
+    [ -n "$(find "$consent_dir" -prune -type d -user 0 ! -perm -020 ! -perm -002 2>/dev/null)" ]
+}
+
+say_how() {
+  say 'This host may not scan private networks. To allow it:'
+  say "  sudo touch $consent"
+}
+
+# Only a person at this host's terminal can answer: standard input is this
+# script, and no flag, variable or join value stands for the answer.
+ask_private() {
+  if [ -e "$consent" ] || [ -L "$consent" ]; then return 0; fi
+  terminal=$( (stty -g </dev/tty) 2>/dev/null) || terminal=
+  if [ -z "$terminal" ] || ! stty -icanon min 0 time 1 </dev/tty 2>/dev/null; then
+    say_how
+    return 0
+  fi
+  cat </dev/tty >/dev/null 2>&1 || true # what was typed before the question
+  stty "$terminal" </dev/tty
+  terminal=
+  printf '%s' 'May this host scan private networks (10.x, 172.16-31.x, 192.168.x)? [Y/n] ' >/dev/tty
+  IFS= read -r answer </dev/tty || answer=no
+  case "$answer" in
+    '' | [Yy] | [Yy][Ee][Ss]) ;;
+    *) say_how; return 0 ;;
+  esac
+  if write_consent; then made_consent=1; fi
+  if consent_counts; then
+    say 'This host may scan private networks.'
+  else
+    # Such as Docker with user remapping: the file is not root's own.
+    [ "$made_consent" = 0 ] || remove_consent || true
+    made_consent=0
+    say_how
+  fi
+}
+
 plain() { # one log line without control or text direction characters
   printf '%s\n' "$1" | LC_ALL=C tr -d '\001-\011\013-\037\177' |
     LC_ALL=C sed -e "s/$(printf '\302[\200-\237]')//g" -e "s/$(printf '\342\200[\216\217\252-\256]')//g" \
@@ -71,7 +134,9 @@ main() {
   set -eu
   name='openctem-sensor'
   volume=$name-data
-  made_container=0 made_volume=0 tmp=
+  made_container=0 made_volume=0 made_consent=0 terminal= tmp=
+  consent_dir=/etc/openctem
+  consent=$consent_dir/allow-private
 
   command -v docker >/dev/null 2>&1 || die 'Docker is not installed on this host.'
   case "$(docker --version 2>/dev/null)" in
@@ -109,6 +174,8 @@ Nothing was installed. Fix this and run the command again."
 <docker/seccomp/sensor.json>
 OPENCTEM_SECCOMP
 
+  ask_private
+
   since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   made_container=1
   if ! start --security-opt seccomp="$tmp/seccomp.json"; then
@@ -121,7 +188,7 @@ OPENCTEM_SECCOMP
     fi
   fi
   # From here on the sensor stays, whatever happens to this terminal.
-  made_container=0 made_volume=0
+  made_container=0 made_volume=0 made_consent=0
   undo
   trap 'say; say "Stopped watching. $name keeps running: docker logs -f $name"; exit 130' INT TERM HUP
   say "Started $name."

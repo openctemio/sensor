@@ -14,8 +14,13 @@ package main
 // Security: what this command prints runs on the host with the rights of
 // the person who pipes it to a shell. The script is one reviewed template
 // (install/docker.sh.tmpl) held by a golden file; every value from the
-// command line is checked and shell-quoted. It never uses sudo or the
+// command line is checked and shell-quoted. It never runs sudo or uses the
 // Docker socket, and the container it starts gets neither.
+//
+// Whether the sensor may scan private networks is the host owner's answer,
+// given on the host's terminal when the script asks. No flag of this command
+// and nothing in a join value gives it. --allow-private and --revoke-private
+// are how the script writes that answer into /etc/openctem.
 
 import (
 	"context"
@@ -60,9 +65,11 @@ var installSensorNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,99}$
 type installDeps struct {
 	check   func(context.Context, installPlan) error
 	dataDir string
+	// hostDir is the host's /etc/openctem as --allow-private sees it.
+	hostDir string
 }
 
-var defaultInstallDeps = installDeps{check: checkPlatform, dataDir: "/var/lib/openctem"}
+var defaultInstallDeps = installDeps{check: checkPlatform, dataDir: "/var/lib/openctem", hostDir: "/etc/openctem"}
 
 // installPlan is a parsed command line.
 type installPlan struct {
@@ -71,15 +78,24 @@ type installPlan struct {
 }
 
 func runInstallCommand(args []string, stdout, stderr io.Writer, d installDeps) int {
-	plan, checkData, code := parseInstallArgs(args, stderr)
+	plan, onHost, code := parseInstallArgs(args, stderr)
 	if code >= 0 {
 		if code != 0 {
 			_, _ = fmt.Fprintln(stdout, "exit 1")
 		}
 		return code
 	}
-	if checkData {
-		if err := checkDataVolume(d.dataDir); err != nil {
+	if onHost != "" {
+		var err error
+		switch onHost {
+		case flagCheckData:
+			err = checkDataVolume(d.dataDir)
+		case flagAllowPrivate:
+			err = writeConsent(d.hostDir)
+		case flagRevokePrivate:
+			err = removeConsent(d.hostDir)
+		}
+		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -105,31 +121,42 @@ func runInstallCommand(args []string, stdout, stderr io.Writer, d installDeps) i
 	return 0
 }
 
-// parseInstallArgs returns the plan, or an exit code of 0 or more.
-func parseInstallArgs(args []string, stderr io.Writer) (plan installPlan, checkData bool, code int) {
+// The flags the script itself runs this command with, on the host.
+const (
+	flagCheckData     = "check-data"
+	flagAllowPrivate  = "allow-private"
+	flagRevokePrivate = "revoke-private"
+)
+
+// parseInstallArgs returns the plan or the step the script asks for, or an
+// exit code of 0 or more.
+func parseInstallArgs(args []string, stderr io.Writer) (plan installPlan, onHost string, code int) {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&plan.JoinValue, "join", "", "Join value of the console's install command: your organization and the platform's fingerprints")
 	fs.StringVar(&plan.Proxy, "proxy", "", "Proxy to reach the platform through, such as http://proxy.example.com:3128 (without a password)")
 	fs.StringVar(&plan.Name, "name", "", "Name to propose for the sensor (default: this host's name)")
 	fs.StringVar(&plan.Image, "image", "", "Image to run (default: the image this command runs from)")
-	fs.BoolVar(&checkData, "check-data", false, "Check that the sensor's data volume can be written, and exit (the script runs it)")
+	var checkData, allow, revoke bool
+	fs.BoolVar(&checkData, flagCheckData, false, "Check that the sensor's data volume can be written, and exit (the script runs it)")
+	fs.BoolVar(&allow, flagAllowPrivate, false, "Record the host owner's yes to private networks, and exit (the script runs it after asking)")
+	fs.BoolVar(&revoke, flagRevokePrivate, false, "Take that record back, and exit (the script runs it when the install fails)")
 	fs.Usage = func() {
 		_, _ = fmt.Fprintf(fs.Output(), "Usage: %s install URL [--join VALUE] [--proxy URL] [--name NAME]\n\n"+
 			"Prints a script that installs this sensor on the host with Docker. Pipe it to sh to install.\n\nFlags:\n", binName)
 		fs.PrintDefaults()
 	}
-	bad := func(format string, a ...any) (installPlan, bool, int) {
+	bad := func(format string, a ...any) (installPlan, string, int) {
 		_, _ = fmt.Fprintf(stderr, format+"\n", a...)
-		return installPlan{}, false, 2
+		return installPlan{}, "", 2
 	}
 	// Flags may follow the address (flag stops at the first other word).
 	for rest := args; ; {
 		if err := fs.Parse(rest); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
-				return installPlan{}, false, 0
+				return installPlan{}, "", 0
 			}
-			return installPlan{}, false, 2
+			return installPlan{}, "", 2
 		}
 		if fs.NArg() == 0 {
 			break
@@ -139,15 +166,24 @@ func parseInstallArgs(args []string, stderr io.Writer) (plan installPlan, checkD
 		}
 		plan.URL, rest = fs.Arg(0), fs.Args()[1:]
 	}
+	if allow || revoke {
+		if fs.NFlag() != 1 || plan.URL != "" {
+			return bad("--allow-private and --revoke-private are used alone: the install script runs them on the host.")
+		}
+		if allow {
+			return plan, flagAllowPrivate, -1
+		}
+		return plan, flagRevokePrivate, -1
+	}
 	if checkData {
-		return plan, true, -1
+		return plan, flagCheckData, -1
 	}
 	if imageprofile.Name != "" {
 		return bad("The short command installs the standard sensor only. Use \"Show every step\" in the console.")
 	}
 	if plan.URL == "" {
 		fs.Usage()
-		return installPlan{}, false, 2
+		return installPlan{}, "", 2
 	}
 	if _, err := httpsec.CheckAPIBaseURL(plan.URL); err != nil {
 		if strings.HasPrefix(strings.ToLower(plan.URL), "http://") {
@@ -176,7 +212,7 @@ func parseInstallArgs(args []string, stderr io.Writer) (plan installPlan, checkD
 	if plan.Name != "" && !installSensorNameRE.MatchString(plan.Name) {
 		return bad("--name takes letters, digits, spaces and . _ - (at most 100)")
 	}
-	return plan, false, -1
+	return plan, "", -1
 }
 
 // Labels of the published image (Dockerfile, last stage): with them the
@@ -208,6 +244,33 @@ func renderInstallScript(p installPlan) (string, error) {
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// consentFile is the host owner's permission to scan private networks. The
+// sensor counts it only when root owns it and its directory.
+const consentFile = "allow-private"
+
+// writeConsent makes the file. Nothing that is already there is touched: a
+// file or a link fails the exclusive create.
+func writeConsent(dir string) error {
+	f, err := os.OpenFile(filepath.Join(dir, consentFile), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // G302: the sensor and the script read it
+	if err != nil {
+		return err
+	}
+	// The mode the sensor expects, whatever the umask.
+	err = f.Chmod(0o644)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+func removeConsent(dir string) error {
+	err := os.Remove(filepath.Join(dir, consentFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
 
 // dataProbeBytes is what the data volume must take: enough to notice a disk
 // that is about full, little enough to be quick.
