@@ -1039,8 +1039,7 @@ the volume needs free space below both 15 % of the volume and an absolute mark
 2 GiB), so a large volume with plenty of free space keeps claiming; once
 crossed, claiming resumes when free space is 10 % above both marks. The low
 mark's 5 % share counts for at most 8 GiB. The heartbeat's `local_store`
-reason names the free MiB and both marks. `doctor` checks the
-store directory, key, disk and persistence.
+reason names the free MiB and both marks.
 
 **Upgrade and rollback.** Upgrading needs no action beyond keeping the one data
 volume. Rolling back to a sensor without the store, once it has written

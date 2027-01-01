@@ -16,7 +16,7 @@
 #                                        # starts acme; it prints a link: open it,
 #                                        # pick its fingerprint, approve
 #   ./sensors.sh up                      # fetch the seccomp profile, start all
-#   ./sensors.sh upgrade vX.Y.Z          # every sensor to another release
+#   ./sensors.sh upgrade vX.Y.Z          # every running sensor to another release
 #
 # sensors.sh add appends the service, volume and network blocks below; edit
 # a block freely afterwards (for example a per-sensor image tag or limits).

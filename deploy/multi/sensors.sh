@@ -30,7 +30,7 @@
 #   ./sensors.sh down               stop every sensor, remove the containers (volumes stay: never -v)
 #   ./sensors.sh up                 fetch the release's seccomp profile, start every sensor
 #   ./sensors.sh upgrade [--self-update] vX.Y.Z
-#                                   verify the image signature, then move every sensor to it
+#                                   verify the image signature, then move every running sensor to it
 #   ./sensors.sh self-update vX.Y.Z replace this kit's own files (sensors.sh, compose.yaml, README.md,
 #                                   .env.example) with the release's, signature and checksums verified;
 #                                   your sensors, volumes and sensors/ stay
@@ -976,7 +976,7 @@ kit_verify_sums() { # kit_verify_sums DIR VERSION: keyless cosign check of the r
 }
 
 cmd_self_update() { # self-update vX.Y.Z: this kit's files from the signed release, sensors untouched
-  local v="${1:-}" tmp f ts base
+  local v="${1:-}" tmp f ts base d
   check_version "$v"
   case "$RELEASE_BASE" in
     https://* | file://*) ;;
@@ -1033,14 +1033,41 @@ cmd_self_update() { # self-update vX.Y.Z: this kit's files from the signed relea
   find "$tmp" -delete
   # A sensor that narrowed itself through the old kit's policy file keeps
   # doing so only when its env file names the file.
-  for f in sensors/*/policy/sensor-policy.yaml; do
-    [[ -e "$f" ]] || continue
-    if grep -qE '^[[:space:]]*allow:' "$f" && ! grep -qE '^SENSOR_LOCAL_POLICY=' "$(dirname "$(dirname "$f")")/sensor.env"; then
-      echo "NOTE: $f narrows scope, but the sensor no longer reads it by default. To keep it, add"
-      echo "      SENSOR_LOCAL_POLICY=/etc/openctem/policy/sensor-policy.yaml to $(dirname "$(dirname "$f")")/sensor.env, then ./sensors.sh up."
-    fi
+  for f in $(unnamed_policies); do
+    d="$(dirname "$f")"
+    echo "NOTE: $d/policy/sensor-policy.yaml narrows scope, but the sensor no longer reads it by default. To keep it, add"
+    echo "      SENSOR_LOCAL_POLICY=$POLICY_ENV_PATH to $f, then ./sensors.sh up."
   done
   echo "Sensors, volumes and sensors/ were not touched. Recreate the sensors with the new file: ./sensors.sh up"
+}
+
+# unnamed_policies: the sensor.env of every sensor whose policy file narrows
+# scope while sensor.env does not name it: the current kit does not read it.
+unnamed_policies() {
+  local f d
+  for f in sensors/*/policy/sensor-policy.yaml; do
+    [[ -e "$f" ]] || continue
+    d="${f%/policy/sensor-policy.yaml}"
+    if grep -qE '^[[:space:]]*(allow|deny):' "$f" && ! grep -qE '^SENSOR_LOCAL_POLICY=' "$d/sensor.env"; then
+      echo "$d/sensor.env"
+    fi
+  done
+}
+
+# sensors_in_state: "name running" or "name stopped" for every sensor of
+# compose.yaml. A container that restarts counts as running.
+sensors_in_state() {
+  local services ps s
+  services="$(docker compose config --services)" || die "could not list the sensors; nothing was started"
+  ps="$(docker compose ps --all --format '{{.Service}} {{.State}}')" ||
+    die "could not read which sensors are running; nothing was started"
+  for s in $services; do
+    if grep -qxE "$s (running|restarting)" <<<"$ps"; then
+      echo "$s running"
+    else
+      echo "$s stopped"
+    fi
+  done
 }
 
 cmd_upgrade() {
@@ -1061,6 +1088,15 @@ cmd_upgrade() {
   ensure_image "$v" --set-version
   fetch_seccomp "$v"
   echo "SENSOR_VERSION: $old -> $v"
+  # Read before anything is recreated: only what runs now is started again.
+  local states s state running=() stopped=()
+  states="$(sensors_in_state)"
+  while read -r s state; do
+    case "$state" in
+      running) running+=("$s") ;;
+      stopped) stopped+=("$s") ;;
+    esac
+  done <<<"$states"
   if [[ "$self" == 0 ]] && legacy_policy_anchor; then
     # This kit's compose.yaml still hard-wires a local policy file, so a
     # sensor never follows the platform's scope alone and needs that file.
@@ -1072,10 +1108,23 @@ cmd_upgrade() {
       echo "This kit's compose.yaml is out of date: ./sensors.sh self-update $v (or upgrade --self-update $v) replaces it."
     fi
   fi
-  [[ "$self" == 0 ]] || cmd_self_update "$v"
+  if [[ "$self" == 1 ]]; then
+    cmd_self_update "$v"
+    # The new compose.yaml no longer reads a policy file on its own: starting
+    # such a sensor now would let it scan more than its host owner allowed.
+    local unnamed
+    unnamed="$(unnamed_policies)"
+    [[ -z "$unnamed" ]] ||
+      die "nothing was started: add SENSOR_LOCAL_POLICY=$POLICY_ENV_PATH to ${unnamed//$'\n'/ and } so that its policy file still narrows what is scanned, then ./sensors.sh start NAME."
+  fi
+  [[ ${#stopped[@]} == 0 ]] || echo "Left stopped: ${stopped[*]} (./sensors.sh start NAME starts one on $v)."
+  if [[ ${#running[@]} == 0 ]]; then
+    echo "No sensor was running, so nothing was started: ./sensors.sh up starts every sensor."
+    return 0
+  fi
   # Identity, outbox and content cache stay on each sensor's volume: no
   # sensor pairs again.
-  compose_up -d --remove-orphans
+  compose_up -d --remove-orphans "${running[@]}"
 }
 
 cmd_stop() { # stop NAME
