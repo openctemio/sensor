@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -168,6 +169,12 @@ type Scanner struct {
 	// budget is the scan's host budget and whether the task's forwarder
 	// enforces it per host (pacing.go).
 	budget runBudget
+	// notice takes what a run has to say about itself (nil: printed);
+	// withheld lets a task that starts nuclei several times say once which
+	// templates it withheld.
+	notice   func(string)
+	withheld *sync.Once
+
 	// Internal
 	version string
 }
@@ -508,6 +515,13 @@ func (s *Scanner) execute(ctx context.Context, target, listFile string, opts *co
 	}
 	if err := s.refuseUnexcludable(opts); err != nil {
 		return nil, err
+	}
+	if len(s.BuiltinIDs) == 0 {
+		pass := passBoth
+		if customDir != "" && (rs == core.RuleSourcesTenant || !s.hasOwnTemplates()) {
+			pass = passCustom
+		}
+		s.logWithheld(opts, pass)
 	}
 	env, cleanup, err := s.runEnv()
 	if err != nil {

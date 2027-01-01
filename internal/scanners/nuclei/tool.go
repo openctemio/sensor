@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/openctemio/sdk-go/pkg/core"
@@ -130,6 +131,8 @@ func runTool(ctx tool.Context, task tool.Task, _ json.RawMessage) error {
 	// The job's identification (a program's User-Agent and headers) goes on
 	// every request: nuclei's -header applies to all of them.
 	sc.Headers = toolrun.IdentityHeaders(task, sc.Headers)
+	sc.notice = func(m string) { ctx.Log().Info("nuclei: " + m) }
+	sc.withheld = new(sync.Once)
 	sc.retriesSet, sc.limitsFromSettings, sc.chosen = local.Applied.Retries, local.Applied.Limits, local.Applied.Chosen
 	// The budget the sensor resolved; whether a forwarder enforces it per
 	// host is what this process sees (its proxy), never what it was told.
