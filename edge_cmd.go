@@ -8,6 +8,7 @@ package main
 //	edge run                               the edge daemon
 //	edge status                            local counters, no key material
 //	edge relay-key                         the relay host's outbox client key
+//	edge-relay add                         write the relay's mailbox file
 //
 // The relay side (a sensor inside the network that carries the sealed
 // objects for the platform) is the daemon with SENSOR_EDGE_MAILBOXES set
@@ -55,9 +56,11 @@ type edgeDeps struct {
 	stdin    io.Reader
 	// installed reports which recon tools the image has.
 	installed func(context.Context) map[string]bool
+	// readSecret asks a question at the terminal without showing the answer.
+	readSecret func(prompt string) (string, error)
 }
 
-var defaultEdgeDeps = edgeDeps{getenv: os.Getenv, setenv: os.Setenv, stdinTTY: stdinIsTerminal, stdin: os.Stdin, installed: installedRecon}
+var defaultEdgeDeps = edgeDeps{getenv: os.Getenv, setenv: os.Setenv, stdinTTY: stdinIsTerminal, stdin: os.Stdin, installed: installedRecon, readSecret: readTerminalSecret}
 
 func stdinIsTerminal() bool {
 	st, err := os.Stdin.Stat()
@@ -77,6 +80,8 @@ Commands:
   status      print local counters and the scope expiry
   relay-key   (on the relay host) create the outbox client key and print its
               pin for the edge host's openctem-outbox --client-pin
+
+The relay host's mailbox file: openctemio-sensor edge-relay add.
 
 Environment: SENSOR_EDGE_MAILBOX, SENSOR_EDGE_INBOX, SENSOR_EDGE_STATE_DIR,
 SENSOR_EDGE_PAIR_CODE, SENSOR_EDGE_PAIR (docs/EDGE.md).
@@ -217,7 +222,7 @@ func pairEdge(e *edgesync.Edge, mb *edge.Mailbox, code, stateDir string) (string
 
 // printPairCheck prints the one block a person needs to approve the edge.
 func printPairCheck(w io.Writer, check string, thenRun bool) {
-	_, _ = fmt.Fprintf(w, "\n  Check: %s\n\n  Compare it with the check in the console, then approve there.\n", check)
+	_, _ = fmt.Fprintf(w, "\n  Check: %s\n\n  Type this check in the console to approve this edge.\n", check)
 	if thenRun {
 		_, _ = fmt.Fprint(w, "  The edge starts once it reads its first scope document:\n    openctemio-sensor edge run\n")
 	} else {

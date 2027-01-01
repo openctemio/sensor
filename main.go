@@ -243,6 +243,12 @@ func main() {
 		os.Exit(runEdgeCommand(os.Args[2:], os.Stdout, os.Stderr, defaultEdgeDeps))
 	}
 
+	// `openctemio-sensor edge-relay …`: the relay host's mailbox file
+	// (edge_relay_cmd.go).
+	if len(os.Args) > 1 && os.Args[1] == "edge-relay" {
+		os.Exit(runEdgeRelayCommand(os.Args[2:], os.Stdout, os.Stderr, defaultEdgeDeps))
+	}
+
 	// `openctemio-sensor policy …`: the local policy tools (policy_cmd.go).
 	if len(os.Args) > 1 && os.Args[1] == "policy" {
 		os.Exit(runPolicyCommand(os.Args[2:], os.Stdout, os.Stderr))
